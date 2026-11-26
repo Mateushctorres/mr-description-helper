@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "MR Description Helper",
+  "version": "1.0.0",
+  "description": "Preenche a descrição de novos merge requests no GitLab com IA, a partir do diff. Nunca cria o MR.",
+  "permissions": [
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html"
+}

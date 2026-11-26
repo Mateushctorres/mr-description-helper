@@ -1,0 +1,20 @@
+bin/
+obj/
+.vs/
+*.user
+
+# Log local das descrições geradas (pode conter detalhes do código)
+src/MrDescriptionHelper.Api/data/
+
+# Configuração do time (prefixo do grupo, perfis, glossário): nunca vai para o Git
+src/MrDescriptionHelper.Api/appsettings.Local.json
+appsettings.*.local.json
+*.local.json
+!*.example.json
+
+# Documentos internos
+interno/
+
+# Outros segredos
+secrets.json
+.env

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>MR Description Helper: opções</title>
+  <style>
+    :root { color-scheme: light dark; --border: #c8c8cc; --muted: #6b6b70; --accent: #1f75cb; }
+    @media (prefers-color-scheme: dark) { :root { --border: #4a4a50; --muted: #a4a3a8; --accent: #7b9ef2; } }
+    body { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 560px; margin: 32px auto; padding: 0 16px; }
+    h1 { font-size: 20px; margin-bottom: 4px; }
+    p.lead { color: var(--muted); margin-top: 0; }
+    label { display: block; font-weight: 600; margin-top: 16px; }
+    .hint { color: var(--muted); font-size: 13px; margin: 2px 0 6px; }
+    input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 7px 9px; border: 1px solid var(--border); border-radius: 4px; font: inherit; }
+    .check { display: flex; gap: 8px; align-items: center; font-weight: 400; }
+    .actions { display: flex; gap: 8px; margin-top: 20px; }
+    button { font: inherit; padding: 6px 14px; border-radius: 4px; border: 1px solid var(--border); background: transparent; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    #status { margin-top: 14px; min-height: 1.5em; }
+    #status.error { color: #d93025; }
+  </style>
+</head>
+<body>
+  <h1>MR Description Helper</h1>
+  <p class="lead">Conecta a extensão à API local que gera as descrições.</p>
+
+  <label for="gitlabGroup">Grupo do GitLab</label>
+  <p class="hint">Endereço do grupo ou projeto onde a extensão vai funcionar, ex.: https://gitlab.com/meu-grupo/. O navegador vai pedir permissão para esse site.</p>
+  <input type="text" id="gitlabGroup" autocomplete="off" placeholder="https://gitlab.com/meu-grupo/">
+
+  <label for="apiUrl">URL da API local</label>
+  <p class="hint">Padrão: http://127.0.0.1:5179</p>
+  <input type="text" id="apiUrl" autocomplete="off">
+
+  <label for="token">Token local</label>
+  <p class="hint">O mesmo que o setup.ps1 mostrou (Helper:LocalToken).</p>
+  <input type="password" id="token" autocomplete="off">
+
+  <label class="check"><input type="checkbox" id="autoInsert"> Preencher automaticamente quando a descrição estiver vazia ou intocada</label>
+
+  <div class="actions">
+    <button class="primary" id="save">Salvar</button>
+    <button id="test">Testar conexão</button>
+  </div>
+  <div id="status" role="status"></div>
+
+  <script src="options.js"></script>
+</body>
+</html>

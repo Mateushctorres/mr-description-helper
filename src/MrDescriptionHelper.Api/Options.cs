@@ -2,19 +2,19 @@ namespace MrDescriptionHelper;
 
 public sealed class HelperOptions
 {
-    /// <summary>Token compartilhado com a extensão. Impede que outros sites chamem a API local.</summary>
+    /// <summary>Token shared with the extension. Keeps other websites from calling the local API.</summary>
     public string LocalToken { get; set; } = "";
 
-    /// <summary>Só projetos com este prefixo são aceitos (ex.: "meu-grupo/meus-projetos/"). Obrigatório.</summary>
+    /// <summary>Only projects with this prefix are accepted (e.g. "my-group/my-projects/"). Required.</summary>
     public string AllowedProjectPrefix { get; set; } = "";
 
-    /// <summary>Pasta onde fica o log das gerações (relativa à pasta da API).</summary>
+    /// <summary>Folder for the generation log (relative to the API folder).</summary>
     public string DataDirectory { get; set; } = "data";
 }
 
 public sealed class LlmOptions
 {
-    /// <summary>ClaudeCode (assinatura Pro, sem custo extra) ou Api (Claude Console, pago por uso).</summary>
+    /// <summary>ClaudeCode (your Claude subscription, no extra cost) or Api (Claude Console, pay per use).</summary>
     public string Provider { get; set; } = "ClaudeCode";
 }
 
@@ -49,37 +49,40 @@ public sealed class JiraOptions
 public sealed class DiffOptions
 {
     /// <summary>
-    /// Tamanho máximo de diff por chamada à IA (~65 mil tokens). MRs maiores são analisados em partes,
-    /// sempre com o diff completo: nada é cortado.
+    /// Maximum diff size per AI call (~65k tokens). Larger MRs are analyzed in parts,
+    /// always with the full diff: nothing is cut.
     /// </summary>
     public int MaxCharsPerCall { get; set; } = 250_000;
 }
 
-/// <summary>Contexto do time e dos produtos, enviado no prompt. Fica no appsettings.Local.json (fora do Git).</summary>
+/// <summary>Team and product context sent in the prompt. Lives in appsettings.Local.json (outside Git).</summary>
 public sealed class TeamOptions
 {
-    /// <summary>Quem recebe as descrições, ex.: "o time de desenvolvimento da Empresa X".</summary>
+    /// <summary>Who reads the descriptions, in Portuguese, e.g. "o time de desenvolvimento da Empresa X".</summary>
     public string Name { get; set; } = "";
 
-    /// <summary>Nome do produto quando nenhum perfil casa com o projeto.</summary>
+    /// <summary>Description language when the extension does not send one: pt-BR, en or es.</summary>
+    public string Language { get; set; } = "pt-BR";
+
+    /// <summary>Product name when no profile matches the project.</summary>
     public string DefaultProductName { get; set; } = "";
 
-    /// <summary>Termos do domínio e como escrevê-los em português (uma linha por item).</summary>
+    /// <summary>Domain terms and how to write them in Portuguese (one line per item).</summary>
     public List<string> Glossary { get; set; } = [];
 
-    /// <summary>Perfis por produto. O primeiro cujo Match aparece no caminho do projeto é usado.</summary>
+    /// <summary>Profiles per product. The first one whose Match appears in the project path is used.</summary>
     public List<ProductProfileOptions> Profiles { get; set; } = [];
 }
 
 public sealed class ProductProfileOptions
 {
-    /// <summary>Trecho do caminho do projeto no GitLab, ex.: "/backend/".</summary>
+    /// <summary>Part of the project path on GitLab, e.g. "/backend/".</summary>
     public string Match { get; set; } = "";
     public string Name { get; set; } = "";
 
-    /// <summary>Contexto do produto, riscos típicos e conhecimento do time (uma linha por item).</summary>
+    /// <summary>Product context, typical risks and team knowledge (one line per item).</summary>
     public List<string> Guidance { get; set; } = [];
 
-    /// <summary>Linha fixa de Riscos em MR só de testes. Vazio usa a linha padrão.</summary>
+    /// <summary>Fixed Risks line for tests-only MRs. Empty uses the default line.</summary>
     public string TestsOnlyRisk { get; set; } = "";
 }

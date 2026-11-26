@@ -6,18 +6,15 @@ namespace MrDescriptionHelper;
 public sealed record ProductProfile(string Name, string Guidance, string TestsOnlyRisk);
 
 /// <summary>
-/// Escolhe o perfil de produto pelo caminho do projeto no GitLab. Os perfis (contexto do produto, riscos típicos,
-/// conhecimento do time) vêm da seção "Team" da configuração, normalmente no appsettings.Local.json, fora do Git.
+/// Picks the product profile from the project path on GitLab. Profiles (product context, typical risks,
+/// team knowledge) come from the "Team" configuration section, usually in appsettings.Local.json, outside Git.
 /// </summary>
 public sealed class ProductProfiles(IOptionsMonitor<TeamOptions> options)
 {
-    public const string DefaultTestsOnlyRisk =
-        "Diff apenas de testes: nenhuma alteração em rotas, contratos de API, consultas ao banco ou integrações externas.";
-
     private const string DefaultGuidance =
-        "Cite riscos de comportamento, banco de dados e integrações somente quando aparecerem no diff.";
+        "Mention behavior, database and integration risks only when they appear in the diff.";
 
-    // A chave do card vem no início do nome da branch ou do título (ex.: "ABC-123-criar-testes", "Draft: ABC-123 ...")
+    // The issue key comes at the start of the branch name or title (e.g. "ABC-123-add-tests", "Draft: ABC-123 ...")
     private static readonly Regex IssueKeyRegex = new(@"^\s*(?:draft:\s*)?([A-Z][A-Z0-9]+-\d+)(?![A-Z0-9])", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public ProductProfile For(string projectPath)
@@ -31,16 +28,16 @@ public sealed class ProductProfiles(IOptionsMonitor<TeamOptions> options)
             return new ProductProfile(
                 string.IsNullOrWhiteSpace(team.DefaultProductName) ? projectPath : team.DefaultProductName,
                 DefaultGuidance,
-                DefaultTestsOnlyRisk);
+                "");
 
         return new ProductProfile(
             string.IsNullOrWhiteSpace(match.Name) ? projectPath : match.Name,
             match.Guidance.Count == 0 ? DefaultGuidance : string.Join("\n", match.Guidance),
-            string.IsNullOrWhiteSpace(match.TestsOnlyRisk) ? DefaultTestsOnlyRisk : match.TestsOnlyRisk);
+            match.TestsOnlyRisk);
     }
 
-    /// <summary>Extrai a chave do card (ex.: ABC-123) do início do nome da branch ou do título.</summary>
-    /// <remarks>"release-20261013" não tem chave: o texto precisa começar pela chave.</remarks>
+    /// <summary>Extracts the issue key (e.g. ABC-123) from the start of the branch name or title.</summary>
+    /// <remarks>"release-20261013" has no key: the text must start with the key.</remarks>
     public static string? ExtractIssueKey(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;

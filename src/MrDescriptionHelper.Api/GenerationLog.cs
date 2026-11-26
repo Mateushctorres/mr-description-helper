@@ -4,8 +4,8 @@ using Microsoft.Extensions.Options;
 namespace MrDescriptionHelper;
 
 /// <summary>
-/// Guarda cada descrição gerada em data/generations.jsonl (uma linha JSON por geração),
-/// para depois comparar com o texto final dos MRs.
+/// Stores each generated description in data/generations.jsonl (one JSON line per generation),
+/// to compare later with the final text of the MRs.
 /// </summary>
 public sealed class GenerationLog
 {
@@ -48,7 +48,7 @@ public sealed class GenerationLog
                     var r = JsonSerializer.Deserialize<GenerationRecord>(line, JsonOptions);
                     if (r is not null) records.Add(r);
                 }
-                catch (JsonException) { /* linha corrompida: ignora */ }
+                catch (JsonException) { /* corrupted line: skip */ }
             }
             return records;
         }

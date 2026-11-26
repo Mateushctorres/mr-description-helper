@@ -20,21 +20,22 @@ public sealed class DescriptionService(
     public async Task<GenerateResponse> GenerateAsync(GenerateRequest request, CancellationToken ct)
     {
         var stopwatch = Stopwatch.StartNew();
+        var lang = OutputLanguage.Parse(request.Language) ?? OutputLanguage.Parse(team.CurrentValue.Language) ?? OutputLanguage.PortugueseBr;
 
-        // from = destino e to = origem: o GitLab compara a partir do ponto em que a branch saiu do destino
+        // from = target and to = source: GitLab compares from the point where the branch left the target
         var compare = await gitLab.CompareAsync(request.ProjectPath, request.TargetBranch, request.SourceBranch, ct);
         if (compare.CompareSameRef || compare.Diffs.Count == 0)
-            throw new ApiException(422, "Não há diferenças entre as branches. Confira se a origem tem commits que ainda não estão no destino.");
+            throw new ApiException(422, "There are no differences between the branches. Check that the source has commits that are not in the target yet.");
 
         var headSha = compare.Commit?.Id ?? "";
         var issueKey = ProductProfiles.ExtractIssueKey(request.SourceBranch);
         var titleKey = ProductProfiles.ExtractIssueKey(request.Title);
         var mismatch = issueKey is not null && titleKey is not null && issueKey != titleKey;
 
-        var cacheKey = $"{request.ProjectPath}|{request.TargetBranch}|{request.SourceBranch}|{headSha}|{claude.Model}|{GeneratorInfo.Version}";
+        var cacheKey = $"{request.ProjectPath}|{request.TargetBranch}|{request.SourceBranch}|{headSha}|{claude.Model}|{GeneratorInfo.Version}|{lang.Code}";
         if (!request.Regenerate && cache.TryGetValue(cacheKey, out GenerateResponse? cached) && cached is not null)
         {
-            // O aviso de título depende do título atual, então é recalculado
+            // The title warning depends on the current title, so it is recalculated
             return cached with
             {
                 TitleIssueKey = titleKey,
@@ -48,13 +49,13 @@ public sealed class DescriptionService(
         await RecalculateCollapsedDiffsAsync(request, compare, ct);
         var diff = DiffBuilder.Build(compare);
         if (diff.IncludedFiles.Count == 0)
-            throw new ApiException(422, "Todas as alterações são em arquivos ignorados (binários, gerados ou de build). Não há o que descrever.");
+            throw new ApiException(422, "Every change is in skipped files (binary, generated or build output). There is nothing to describe.");
 
         var issue = issueKey is null ? null : await jira.GetIssueAsync(issueKey, ct);
-        var system = PromptBuilder.SystemPrompt(profile, team.CurrentValue);
+        var system = PromptBuilder.SystemPrompt(profile, team.CurrentValue, lang);
         int inputTokens = 0, outputTokens = 0;
 
-        // MR grande: analisa o diff completo em partes e gera a descrição a partir das notas de todas elas
+        // Large MR: analyze the full diff in parts and generate the description from the notes of all of them
         var parts = diff.Text.Length <= diffOptions.Value.MaxCharsPerCall
             ? new List<string>()
             : DiffBuilder.SplitIntoParts(diff.Blocks, diffOptions.Value.MaxCharsPerCall);
@@ -62,7 +63,7 @@ public sealed class DescriptionService(
         List<string>? notes = null;
         if (parts.Count > 1)
         {
-            logger.LogInformation("MR grande ({Chars} caracteres de diff): analisando em {Parts} partes.", diff.Text.Length, parts.Count);
+            logger.LogInformation("Large MR ({Chars} diff characters): analyzing in {Parts} parts.", diff.Text.Length, parts.Count);
             notes = new List<string>();
             for (var i = 0; i < parts.Count; i++)
             {
@@ -71,7 +72,7 @@ public sealed class DescriptionService(
                     PromptBuilder.PartUserPrompt(request, parts[i], i + 1, parts.Count),
                     ct);
                 if (string.IsNullOrWhiteSpace(partResult.Text))
-                    throw new ApiException(502, $"A IA devolveu uma resposta vazia na parte {i + 1} de {parts.Count}. Tente gerar de novo.");
+                    throw new ApiException(502, $"The AI returned an empty response for part {i + 1} of {parts.Count}. Try generating again.");
                 notes.Add(partResult.Text);
                 inputTokens += partResult.InputTokens;
                 outputTokens += partResult.OutputTokens;
@@ -83,15 +84,15 @@ public sealed class DescriptionService(
         var user = PromptBuilder.UserPrompt(request, issueKey, issue, compare.Commits, diff, notes, testedClasses, otherCards);
         var result = await claude.CompleteAsync(system, user, ct);
         if (string.IsNullOrWhiteSpace(result.Text))
-            throw new ApiException(502, "A IA devolveu uma resposta vazia. Tente gerar de novo.");
+            throw new ApiException(502, "The AI returned an empty response. Try generating again.");
         inputTokens += result.InputTokens;
         outputTokens += result.OutputTokens;
 
-        // Comportamentos marcados pelo autor nos testes: entram com o texto exato dos comentários
+        // Behaviors marked by the author in the tests: added with the exact text of the comments
         var description = result.Text;
-        var behaviorsRisk = PromptBuilder.RegisteredBehaviorsRisk(PromptBuilder.RegisteredBehaviors(diff));
+        var behaviorsRisk = PromptBuilder.RegisteredBehaviorsRisk(PromptBuilder.RegisteredBehaviors(diff), lang);
         if (behaviorsRisk is not null)
-            description = PromptBuilder.AppendRisk(description, behaviorsRisk);
+            description = PromptBuilder.AppendRisk(description, behaviorsRisk, lang);
 
         stopwatch.Stop();
         var cost = claude.EstimateCost(inputTokens, outputTokens);
@@ -117,7 +118,8 @@ public sealed class DescriptionService(
             Model: claude.Model,
             Provider: claude.Provider,
             GeneratorVersion: GeneratorInfo.Version,
-            GenerationId: id);
+            GenerationId: id,
+            Language: lang.Code);
 
         cache.Set(cacheKey, response, TimeSpan.FromHours(12));
 
@@ -133,6 +135,7 @@ public sealed class DescriptionService(
             Model = claude.Model,
             Provider = claude.Provider,
             GeneratorVersion = GeneratorInfo.Version,
+            Language = lang.Code,
             InputTokens = inputTokens,
             OutputTokens = outputTokens,
             EstimatedCostUsd = cost,
@@ -144,17 +147,17 @@ public sealed class DescriptionService(
         }, ct);
 
         logger.LogInformation(
-            "Descrição gerada para {Project} {Source} -> {Target}: {Files} arquivos, {Parts} parte(s), {In}+{Out} tokens, US$ {Cost}, {Ms} ms",
-            request.ProjectPath, request.SourceBranch, request.TargetBranch,
+            "Description generated for {Project} {Source} -> {Target} ({Language}): {Files} files, {Parts} part(s), {In}+{Out} tokens, US$ {Cost}, {Ms} ms",
+            request.ProjectPath, request.SourceBranch, request.TargetBranch, lang.Code,
             diff.IncludedFiles.Count, partCount, inputTokens, outputTokens, cost, stopwatch.ElapsedMilliseconds);
 
         return response;
     }
 
     /// <summary>
-    /// O GitLab "recolhe" diffs grandes e os devolve vazios. Para esses arquivos, a API busca as duas
-    /// versões (no ponto em que a branch saiu do destino e na branch de origem) e calcula o diff ela mesma.
-    /// Se algum arquivo não puder ser lido, a geração para com erro: nunca segue com diff incompleto.
+    /// GitLab "collapses" large diffs and returns them empty. For those files, the API fetches both versions
+    /// (where the branch left the target, and on the source branch) and computes the diff itself.
+    /// If any file cannot be read, generation stops with an error: it never goes on with an incomplete diff.
     /// </summary>
     private async Task RecalculateCollapsedDiffsAsync(GenerateRequest request, GitLabCompareResult compare, CancellationToken ct)
     {
@@ -166,7 +169,7 @@ public sealed class DescriptionService(
 
         var headSha = compare.Commit?.Id;
         if (string.IsNullOrEmpty(headSha))
-            throw new ApiException(502, "O GitLab não informou o último commit da branch de origem.");
+            throw new ApiException(502, "GitLab did not return the last commit of the source branch.");
         var baseSha = await gitLab.GetMergeBaseAsync(request.ProjectPath, request.TargetBranch, request.SourceBranch, ct);
 
         using var limiter = new SemaphoreSlim(4);
@@ -184,13 +187,13 @@ public sealed class DescriptionService(
 
                 if (oldBinary || newBinary)
                 {
-                    d.Note = "arquivo binário alterado";
+                    d.Note = "binary file changed";
                 }
                 else
                 {
                     var unified = LineDiff.Unified(oldText.TrimStart('\uFEFF'), newText.TrimStart('\uFEFF'));
                     if (string.IsNullOrEmpty(unified))
-                        d.Note = "sem alterações de conteúdo (só fim de linha ou codificação)";
+                        d.Note = "no content changes (line endings or encoding only)";
                     else
                         d.Diff = unified;
                 }
@@ -202,15 +205,15 @@ public sealed class DescriptionService(
             }
         }));
 
-        logger.LogInformation("Diffs recolhidos pelo GitLab: {Count} recalculados pela API.", pending.Count);
+        logger.LogInformation("Diffs collapsed by GitLab: {Count} recalculated by the API.", pending.Count);
     }
 
-    /// <summary>Para cada geração, procura o MR criado a partir dela e mede quanto do texto foi mantido.</summary>
+    /// <summary>For each generation, finds the MR created from it and measures how much of the text was kept.</summary>
     public async Task<EvaluationReport> EvaluateAsync(CancellationToken ct)
     {
         var records = await log.ReadAllAsync(ct);
 
-        // Várias gerações para a mesma branch (regenerar): vale a última antes do MR
+        // Several generations for the same branch (regenerate): the last one before the MR counts
         var latest = records
             .GroupBy(r => (r.ProjectPath, r.SourceBranch, r.TargetBranch))
             .Select(g => g.OrderBy(r => r.Timestamp).Last())
@@ -227,7 +230,7 @@ public sealed class DescriptionService(
             }
             catch (ApiException ex)
             {
-                logger.LogWarning("Não foi possível buscar o MR de {Branch}: {Message}", r.SourceBranch, ex.Message);
+                logger.LogWarning("Could not fetch the MR of {Branch}: {Message}", r.SourceBranch, ex.Message);
             }
 
             double? retained = null, similarity = null;

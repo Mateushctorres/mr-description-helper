@@ -5,8 +5,8 @@ using MrDescriptionHelper;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Configuração do time (prefixo dos projetos, perfis, glossário): appsettings.Local.json, fora do Git
-// Entra logo depois do appsettings.json, para que variáveis de ambiente e user secrets continuem valendo mais
+// Team configuration (project prefix, profiles, glossary): appsettings.Local.json, outside Git
+// Added right after appsettings.json, so environment variables and user secrets still take precedence
 var localJson = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSource
 {
     Path = "appsettings.Local.json", Optional = true, ReloadOnChange = true
@@ -14,7 +14,7 @@ var localJson = new Microsoft.Extensions.Configuration.Json.JsonConfigurationSou
 var lastJson = builder.Configuration.Sources.ToList()
     .FindLastIndex(s => s is Microsoft.Extensions.Configuration.Json.JsonConfigurationSource);
 builder.Configuration.Sources.Insert(lastJson + 1, localJson);
-// Os segredos ficam nos user secrets do .NET (fora do código e da extensão)
+// Secrets live in the .NET user secrets (outside the code and the extension)
 builder.Configuration.AddUserSecrets<Program>(optional: true);
 
 builder.Services.Configure<HelperOptions>(builder.Configuration.GetSection("Helper"));
@@ -50,17 +50,17 @@ var app = builder.Build();
 var helper = app.Services.GetRequiredService<IOptions<HelperOptions>>().Value;
 if (string.IsNullOrWhiteSpace(helper.LocalToken))
 {
-    app.Logger.LogError("Helper:LocalToken não configurado. Rode o setup.ps1 antes de iniciar a API.");
+    app.Logger.LogError("Helper:LocalToken is not configured. Run setup.ps1 before starting the API.");
     return;
 }
 if (string.IsNullOrWhiteSpace(helper.AllowedProjectPrefix.Trim('/')))
 {
-    app.Logger.LogError("Helper:AllowedProjectPrefix não configurado. Rode o setup.ps1 ou preencha o appsettings.Local.json.");
+    app.Logger.LogError("Helper:AllowedProjectPrefix is not configured. Run setup.ps1 or fill in appsettings.Local.json.");
     return;
 }
 
-// Toda chamada precisa do token da extensão. Como é um header customizado, páginas comuns
-// não conseguem enviá-lo para cá sem uma liberação de CORS (que esta API não dá).
+// Every call needs the extension token. Since it is a custom header, regular web pages cannot
+// send it here without a CORS allowance (which this API does not give).
 app.Use(async (context, next) =>
 {
     if (context.Request.Path == "/health")
@@ -70,14 +70,14 @@ app.Use(async (context, next) =>
     }
 
     var provided = context.Request.Headers["X-Helper-Token"].FirstOrDefault();
-    // O relatório pode ser aberto direto no navegador, por isso aceita o token na URL
+    // The report can be opened straight in the browser, so it accepts the token in the URL
     if (provided is null && context.Request.Path == "/api/report")
         provided = context.Request.Query["token"].FirstOrDefault();
 
     if (provided is null || !FixedTimeEquals(provided, helper.LocalToken))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        await context.Response.WriteAsJsonAsync(new { error = "Token local inválido. Confira o token nas opções da extensão." });
+        await context.Response.WriteAsJsonAsync(new { error = "Invalid local token. Check the token in the extension options." });
         return;
     }
 
@@ -86,7 +86,7 @@ app.Use(async (context, next) =>
 
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
-// Usado pela tela de opções da extensão para conferir URL e token
+// Used by the extension options page to check the URL and token
 app.MapGet("/api/ping", () => Results.Ok(new { status = "ok" }));
 
 app.MapPost("/api/describe", async (GenerateRequest request, DescriptionService service, CancellationToken ct) =>
@@ -94,12 +94,15 @@ app.MapPost("/api/describe", async (GenerateRequest request, DescriptionService 
     if (string.IsNullOrWhiteSpace(request.ProjectPath) ||
         string.IsNullOrWhiteSpace(request.SourceBranch) ||
         string.IsNullOrWhiteSpace(request.TargetBranch))
-        return Error(400, "Informe o projeto e as branches de origem e destino.");
+        return Error(400, "Provide the project and the source and target branches.");
 
     var projectPath = request.ProjectPath.Trim('/');
+    if (!string.IsNullOrWhiteSpace(request.Language) && OutputLanguage.Parse(request.Language) is null)
+        return Error(400, $"Unsupported language \"{request.Language}\". Use pt-BR, en or es.");
+
     var prefix = helper.AllowedProjectPrefix.Trim('/') + "/";
     if (!(projectPath + "/").StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        return Error(403, $"Projeto fora do escopo configurado ({prefix}).");
+        return Error(403, $"Project outside the configured scope ({prefix}).");
 
     try
     {
@@ -112,12 +115,12 @@ app.MapPost("/api/describe", async (GenerateRequest request, DescriptionService 
     }
     catch (TaskCanceledException) when (!ct.IsCancellationRequested)
     {
-        return Error(504, "O GitLab ou a IA demoraram demais para responder. Tente de novo.");
+        return Error(504, "GitLab or the AI took too long to respond. Try again.");
     }
     catch (HttpRequestException ex)
     {
-        app.Logger.LogError(ex, "Falha de rede");
-        return Error(502, "Falha de rede ao chamar o GitLab, o Jira ou a IA. Confira sua conexão.");
+        app.Logger.LogError(ex, "Network failure");
+        return Error(502, "Network failure calling GitLab, Jira or the AI. Check your connection.");
     }
     catch (Exception ex)
     {
@@ -129,9 +132,9 @@ app.MapPost("/api/describe", async (GenerateRequest request, DescriptionService 
 app.MapGet("/api/report", async (DescriptionService service, CancellationToken ct) =>
     Results.Ok(await service.EvaluateAsync(ct)));
 
-app.Logger.LogInformation("Gerando com: {Provider} ({Model})", app.Services.GetRequiredService<ILlmClient>().Provider, app.Services.GetRequiredService<ILlmClient>().Model);
-app.Logger.LogInformation("Projetos aceitos: {Prefix}", helper.AllowedProjectPrefix);
-app.Logger.LogInformation("Log das gerações: {Path}", app.Services.GetRequiredService<GenerationLog>().FilePath);
+app.Logger.LogInformation("Generating with: {Provider} ({Model})", app.Services.GetRequiredService<ILlmClient>().Provider, app.Services.GetRequiredService<ILlmClient>().Model);
+app.Logger.LogInformation("Accepted projects: {Prefix}", helper.AllowedProjectPrefix);
+app.Logger.LogInformation("Generation log: {Path}", app.Services.GetRequiredService<GenerationLog>().FilePath);
 app.Run();
 
 static IResult Error(int status, string message) =>

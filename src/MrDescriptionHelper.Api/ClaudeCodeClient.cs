@@ -5,32 +5,32 @@ using Microsoft.Extensions.Options;
 
 namespace MrDescriptionHelper;
 
-/// <summary>Quem gera o texto: a API paga da Anthropic ou o Claude Code da sua assinatura.</summary>
+/// <summary>What generates the text: the paid Anthropic API or Claude Code with your subscription.</summary>
 public interface ILlmClient
 {
     string Provider { get; }
     string Model { get; }
     Task<ClaudeResult> CompleteAsync(string system, string user, CancellationToken ct);
 
-    /// <summary>Custo extra em dólares. Na assinatura, é zero: o uso sai dos limites do plano.</summary>
+    /// <summary>Extra cost in dollars. With the subscription it is zero: usage comes out of the plan limits.</summary>
     decimal EstimateCost(int inputTokens, int outputTokens);
 }
 
 public sealed class ClaudeCodeOptions
 {
-    /// <summary>Comando do Claude Code. "claude" funciona se ele estiver no PATH.</summary>
+    /// <summary>Claude Code command. "claude" works if it is on the PATH.</summary>
     public string Command { get; set; } = "claude";
 
-    /// <summary>Alias do modelo: haiku, sonnet ou opus.</summary>
+    /// <summary>Model alias: haiku, sonnet or opus.</summary>
     public string Model { get; set; } = "haiku";
 
     public int TimeoutSeconds { get; set; } = 300;
 }
 
 /// <summary>
-/// Gera o texto com "claude -p", usando o login do Claude Code (assinatura Pro).
-/// Roda numa pasta vazia, sem ferramentas, sem MCP, sem comandos e sem salvar a sessão:
-/// o modelo só lê o prompt e devolve texto.
+/// Generates the text with "claude -p", using the Claude Code login (your subscription).
+/// Runs in an empty folder, with no tools, no MCP, no commands and no saved session:
+/// the model only reads the prompt and returns text.
 /// </summary>
 public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptions<HelperOptions> helper, IHostEnvironment env)
     : ILlmClient
@@ -47,7 +47,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
             ? helper.Value.DataDirectory
             : Path.Combine(env.ContentRootPath, helper.Value.DataDirectory);
 
-        // Pasta vazia: o Claude Code não encontra CLAUDE.md, hooks nem .mcp.json de projeto nenhum
+        // Empty folder: Claude Code finds no project CLAUDE.md, hooks or .mcp.json
         var workDir = Path.Combine(dataDir, "claude-workdir");
         Directory.CreateDirectory(workDir);
 
@@ -76,7 +76,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         }
         finally
         {
-            try { File.Delete(systemFile); } catch (IOException) { /* arquivo temporário */ }
+            try { File.Delete(systemFile); } catch (IOException) { /* temporary file */ }
         }
     }
 
@@ -87,7 +87,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         catch (Exception) when (exitCode != 0 || string.IsNullOrWhiteSpace(stdout)) { /* trata abaixo */ }
         catch (Exception)
         {
-            throw new ApiException(502, "O Claude Code devolveu uma resposta que não é JSON. Atualize o Claude Code e tente de novo.");
+            throw new ApiException(502, "Claude Code returned a response that is not JSON. Update Claude Code and try again.");
         }
 
         var result = json?["result"]?.GetValue<string>() ?? "";
@@ -98,10 +98,10 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
             var detail = FirstNonEmpty(result, stderr, stdout);
             if (detail.Contains("login", StringComparison.OrdinalIgnoreCase) ||
                 detail.Contains("authenticat", StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(502, "O Claude Code não está logado. Rode \"claude\" no terminal, faça /login com sua conta Pro e tente de novo.");
+                throw new ApiException(502, "Claude Code is not logged in. Run \"claude\" in a terminal, use /login with your account and try again.");
             if (detail.Contains("limit", StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(429, $"Limite de uso da assinatura atingido: {Truncate(detail)}");
-            throw new ApiException(502, $"O Claude Code falhou: {Truncate(detail)}");
+                throw new ApiException(429, $"Subscription usage limit reached: {Truncate(detail)}");
+            throw new ApiException(502, $"Claude Code failed: {Truncate(detail)}");
         }
 
         var usage = json["usage"];
@@ -124,7 +124,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         start.StandardOutputEncoding = Encoding.UTF8;
         start.StandardErrorEncoding = Encoding.UTF8;
         start.StandardInputEncoding = new UTF8Encoding(false);
-        // Garante que o login da assinatura seja usado, mesmo se houver uma chave de API no ambiente
+        // Makes sure the subscription login is used, even if there is an API key in the environment
         start.Environment.Remove("ANTHROPIC_API_KEY");
 
         using var process = new Process { StartInfo = start };
@@ -135,8 +135,8 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         catch (System.ComponentModel.Win32Exception)
         {
             throw new ApiException(500,
-                $"Não encontrei o Claude Code (\"{_options.Command}\"). Confira se \"claude --version\" funciona no terminal " +
-                "ou informe o caminho completo em ClaudeCode:Command no appsettings.json.");
+                $"Claude Code not found (\"{_options.Command}\"). Check that \"claude --version\" works in a terminal " +
+                "or set the full path in ClaudeCode:Command.");
         }
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
@@ -154,15 +154,15 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             if (ct.IsCancellationRequested) throw;
-            throw new ApiException(504, $"O Claude Code passou de {_options.TimeoutSeconds}s sem responder.");
+            throw new ApiException(504, $"Claude Code did not respond within {_options.TimeoutSeconds}s.");
         }
 
         return (process.ExitCode, await stdoutTask, await stderrTask);
     }
 
     /// <summary>
-    /// No Windows, o Claude Code pode estar instalado como claude.exe (instalador nativo)
-    /// ou claude.cmd (npm). O .cmd só roda pelo cmd.exe.
+    /// On Windows, Claude Code may be installed as claude.exe (native installer)
+    /// or claude.cmd (npm). The .cmd only runs through cmd.exe.
     /// </summary>
     private ProcessStartInfo BuildStartInfo(List<string> args)
     {
@@ -178,7 +178,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         if (resolved.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ||
             resolved.EndsWith(".bat", StringComparison.OrdinalIgnoreCase))
         {
-            // cmd /s /c "<comando com argumentos entre aspas>"
+            // cmd /s /c "<command with quoted arguments>"
             var line = string.Join(' ', new[] { resolved }.Concat(args).Select(QuoteForCmd));
             return new ProcessStartInfo("cmd.exe") { Arguments = $"/d /s /c \"{line}\"" };
         }
@@ -201,7 +201,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
             if (File.Exists(candidate)) return candidate;
         }
 
-        // Instalador nativo do Claude Code
+        // Claude Code native installer
         var native = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin", "claude.exe");
         return File.Exists(native) ? native : null;
     }
@@ -212,7 +212,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
             : "\"" + arg.Replace("\"", "\\\"") + "\"";
 
     private static string FirstNonEmpty(params string[] values) =>
-        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim() ?? "sem detalhes";
+        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim() ?? "no details";
 
     private static string Truncate(string text) => text.Length > 300 ? text[..300] + "…" : text;
 }

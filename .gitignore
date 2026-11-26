@@ -3,18 +3,20 @@ obj/
 .vs/
 *.user
 
-# Log local das descrições geradas (pode conter detalhes do código)
+# Local log of generated descriptions (may contain details of the code)
 src/MrDescriptionHelper.Api/data/
 
-# Configuração do time (prefixo do grupo, perfis, glossário): nunca vai para o Git
+# Team configuration (group prefix, profiles, glossary): never goes to Git
 src/MrDescriptionHelper.Api/appsettings.Local.json
 appsettings.*.local.json
 *.local.json
 !*.example.json
 
-# Documentos internos
+# Internal documents
 interno/
 
-# Outros segredos
+# Other secrets
 secrets.json
 .env
+HISTORICO*.md
+*-interno.md

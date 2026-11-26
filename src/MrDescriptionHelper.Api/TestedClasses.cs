@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 namespace MrDescriptionHelper;
 
 /// <summary>
-/// Descobre, para cada classe de teste do MR, qual classe de produção ela testa e em que namespace essa classe
-/// é declarada. Procura o arquivo da classe no repositório (convenção do C#: classe X em X.cs) e lê o namespace dele.
-/// Quando não dá para ter certeza (nenhum arquivo ou mais de um candidato sem desempate), a classe fica de fora.
+/// For each test class in the MR, finds which production class it tests and the namespace where that class is
+/// declared. Looks for the class file in the repository (C# convention: class X in X.cs) and reads its namespace.
+/// When it cannot be sure (no file, or several candidates with no tie-breaker), the class is left out.
 /// </summary>
 public sealed class TestedClassResolver(GitLabClient gitLab, ILogger<TestedClassResolver> logger)
 {
@@ -24,11 +24,11 @@ public sealed class TestedClassResolver(GitLabClient gitLab, ILogger<TestedClass
         }
         catch (ApiException ex)
         {
-            logger.LogWarning("Não consegui listar os arquivos do repositório: {Message}", ex.Message);
+            logger.LogWarning("Could not list the repository files: {Message}", ex.Message);
             return new();
         }
 
-        // Classes de produção: arquivos .cs fora dos projetos de teste e das pastas de build
+        // Production classes: .cs files outside test projects and build folders
         var production = repoFiles
             .Where(f => f.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             .Where(f => !PromptBuilder.IsTestFile(f))
@@ -43,11 +43,11 @@ public sealed class TestedClassResolver(GitLabClient gitLab, ILogger<TestedClass
         foreach (var testFile in testFiles)
         {
             var testClass = Path.GetFileNameWithoutExtension(testFile);
-            // Só classes de teste (…Tests/…Test). Helpers, builders e fixtures do projeto de testes não testam uma classe
+            // Only test classes (…Tests/…Test). Helpers, builders and fixtures in the test project do not test a class
             if (!TestSuffix.IsMatch(testClass)) continue;
             var stem = TestSuffix.Replace(testClass, "");
 
-            // Maior nome de classe de produção que é prefixo do nome do teste (OrderServiceEdgeCasesTests → OrderService)
+            // Longest production class name that is a prefix of the test name (OrderServiceEdgeCasesTests → OrderService)
             var name = production.Keys
                 .Where(k => k.Length > 0 && stem.StartsWith(k, StringComparison.Ordinal))
                 .OrderByDescending(k => k.Length)
@@ -70,14 +70,14 @@ public sealed class TestedClassResolver(GitLabClient gitLab, ILogger<TestedClass
                 if (ns is not null) candidates.Add((file, ns));
             }
 
-            // Mais de um arquivo com o mesmo nome: desempata pelos usings do arquivo de teste
+            // More than one file with the same name: break the tie with the test file's usings
             if (candidates.Count > 1 && usingsByFile.TryGetValue(testFile, out var usings))
                 candidates = candidates.Where(c => usings.Contains(c.Namespace)).ToList();
 
             if (candidates.Count == 1)
                 result.Add(new TestedClass(testClass, name, candidates[0].File, candidates[0].Namespace));
             else
-                logger.LogInformation("Classe testada por {Test} não identificada com certeza ({Count} candidatos).", testClass, candidates.Count);
+                logger.LogInformation("Class tested by {Test} not identified with certainty ({Count} candidates).", testClass, candidates.Count);
         }
 
         return result;

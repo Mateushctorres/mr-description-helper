@@ -10,8 +10,8 @@ public sealed record BuiltDiff(
     IReadOnlyList<string> SkippedFiles);
 
 /// <summary>
-/// Transforma a resposta do compare do GitLab no texto enviado à IA:
-/// ignora binários e arquivos gerados e remove segredos. Nunca corta conteúdo.
+/// Turns the GitLab compare response into the text sent to the AI:
+/// skips binary and generated files and redacts secrets. It never cuts content.
 /// </summary>
 public static class DiffBuilder
 {
@@ -34,7 +34,7 @@ public static class DiffBuilder
 
     private static readonly Regex[] SecretPatterns =
     {
-        // Chaves e tokens com formato conhecido
+        // Keys and tokens with a known format
         new(@"sk-ant-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled),
         new(@"glpat-[A-Za-z0-9_\-]{10,}", RegexOptions.Compiled),
         new(@"gh[pousr]_[A-Za-z0-9]{20,}", RegexOptions.Compiled),
@@ -46,12 +46,12 @@ public static class DiffBuilder
     private const string SecretKey =
         @"(?<![A-Za-z])(?:password|passwd|pwd|senha|secret|api[_\-]?key|apikey|access[_\-]?token|auth[_\-]?token|client[_\-]?secret|token)";
 
-    // "apiKey": "abc", password = "abc", Senha: 'abc' -> valor entre aspas
+    // "apiKey": "abc", password = "abc", Senha: 'abc' -> quoted value
     private static readonly Regex QuotedSecret = new(
         $@"(?<key>{SecretKey}[""']?\s*[:=]\s*)(?<quote>[""'])(?<value>[^""'\r\n]{{3,}})\k<quote>",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    // Password=abc; (connection strings e .env): sem espaço em volta do "="
+    // Password=abc; (connection strings and .env): no spaces around "="
     private static readonly Regex InlineSecret = new(
         $@"(?<key>{SecretKey}=)(?<value>[^;""'\s,<>()\[\]{{}}]{{3,}})",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -66,10 +66,10 @@ public static class DiffBuilder
         var path = "/" + (string.IsNullOrEmpty(diff.NewPath) ? diff.OldPath : diff.NewPath).Replace('\\', '/');
         var fileName = Path.GetFileName(path);
 
-        if (diff.GeneratedFile == true) { reason = "gerado"; return true; }
+        if (diff.GeneratedFile == true) { reason = "generated"; return true; }
         if (SkippedFileNames.Any(n => fileName.Equals(n, StringComparison.OrdinalIgnoreCase))) { reason = "lockfile"; return true; }
-        if (SkippedExtensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase))) { reason = "binário"; return true; }
-        if (SkippedSegments.Any(s => path.Contains(s, StringComparison.OrdinalIgnoreCase))) { reason = "pasta de build"; return true; }
+        if (SkippedExtensions.Any(e => path.EndsWith(e, StringComparison.OrdinalIgnoreCase))) { reason = "binary"; return true; }
+        if (SkippedSegments.Any(s => path.Contains(s, StringComparison.OrdinalIgnoreCase))) { reason = "build folder"; return true; }
 
         reason = "";
         return false;
@@ -81,37 +81,37 @@ public static class DiffBuilder
 
         var result = text;
         foreach (var pattern in SecretPatterns)
-            result = pattern.Replace(result, "[REMOVIDO]");
+            result = pattern.Replace(result, "[REDACTED]");
 
         result = QuotedSecret.Replace(result, m => IsPlaceholder(m.Groups["value"].Value)
             ? m.Value
-            : m.Groups["key"].Value + m.Groups["quote"].Value + "[REMOVIDO]" + m.Groups["quote"].Value);
+            : m.Groups["key"].Value + m.Groups["quote"].Value + "[REDACTED]" + m.Groups["quote"].Value);
         result = InlineSecret.Replace(result, m => IsPlaceholder(m.Groups["value"].Value)
             ? m.Value
-            : m.Groups["key"].Value + "[REMOVIDO]");
+            : m.Groups["key"].Value + "[REDACTED]");
         result = YamlSecret.Replace(result, m => IsPlaceholder(m.Groups["value"].Value)
             ? m.Value
-            : m.Groups["key"].Value + "[REMOVIDO]");
+            : m.Groups["key"].Value + "[REDACTED]");
 
         return result;
     }
 
-    // Referências a variáveis e valores vazios não são segredos
+    // Variable references and empty values are not secrets
     private static bool IsPlaceholder(string value) =>
         value.StartsWith('$') || value.StartsWith('{') || value.StartsWith('%') ||
-        value.StartsWith("[REMOVIDO]", StringComparison.Ordinal) ||
+        value.StartsWith("[REDACTED]", StringComparison.Ordinal) ||
         value.Equals("null", StringComparison.OrdinalIgnoreCase) ||
         value.Equals("true", StringComparison.OrdinalIgnoreCase) ||
         value.Equals("false", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// Monta o diff completo, arquivo por arquivo. Nada é cortado: se o MR for grande,
-    /// quem chama divide os blocos em partes (veja <see cref="SplitIntoParts"/>).
+    /// Builds the full diff, file by file. Nothing is cut: if the MR is large,
+    /// the caller splits the blocks into parts (see <see cref="SplitIntoParts"/>).
     /// </summary>
     public static BuiltDiff Build(GitLabCompareResult compare)
     {
         if (compare.CompareTimeout)
-            throw new ApiException(504, "O GitLab não conseguiu comparar as branches por completo (tempo esgotado). Tente de novo em alguns instantes.");
+            throw new ApiException(504, "GitLab could not fully compare the branches (timeout). Try again in a moment.");
 
         var blocks = new List<string>();
         var included = new List<string>();
@@ -132,9 +132,9 @@ public static class DiffBuilder
             }
 
             var header = new StringBuilder($"### {path}");
-            if (diff.NewFile) header.Append(" (novo)");
-            if (diff.DeletedFile) header.Append(" (removido)");
-            if (diff.RenamedFile) header.Append($" (renomeado de {diff.OldPath})");
+            if (diff.NewFile) header.Append(" (new)");
+            if (diff.DeletedFile) header.Append(" (deleted)");
+            if (diff.RenamedFile) header.Append($" (renamed from {diff.OldPath})");
 
             string block;
             if (!string.IsNullOrEmpty(diff.Diff))
@@ -147,12 +147,12 @@ public static class DiffBuilder
             }
             else if (diff.Collapsed || diff.TooLarge)
             {
-                // Não deveria acontecer: a API recalcula esses diffs antes. Melhor parar do que descrever pela metade.
-                throw new ApiException(502, $"O diff de {path} veio vazio do GitLab e não foi recalculado. A descrição não foi gerada para não ficar incompleta.");
+                // Should not happen: the API recalculates these diffs first. Better to stop than to describe half of it.
+                throw new ApiException(502, $"The diff of {path} came back empty from GitLab and was not recalculated. The description was not generated so it would not be incomplete.");
             }
             else
             {
-                block = $"{header}\n[sem alterações de texto: arquivo vazio ou só mudança de permissão]\n\n";
+                block = $"{header}\n[no text changes: empty file or permission change only]\n\n";
             }
 
             blocks.Add(block);
@@ -163,8 +163,8 @@ public static class DiffBuilder
     }
 
     /// <summary>
-    /// Divide os blocos em partes de até maxChars, sem perder nada. Um arquivo maior que o limite
-    /// é dividido por linhas, e cada pedaço leva o nome do arquivo e o número da parte.
+    /// Splits the blocks into parts of up to maxChars, losing nothing. A file larger than the limit
+    /// is split by lines, and each chunk carries the file name and the chunk number.
     /// </summary>
     public static List<string> SplitIntoParts(IReadOnlyList<string> blocks, int maxChars)
     {
@@ -194,7 +194,7 @@ public static class DiffBuilder
             if (current.Count > 0) chunks.Add(current);
 
             for (var i = 0; i < chunks.Count; i++)
-                pieces.Add($"{title} (trecho {i + 1} de {chunks.Count})\n{string.Join('\n', chunks[i])}\n");
+                pieces.Add($"{title} (chunk {i + 1} of {chunks.Count})\n{string.Join('\n', chunks[i])}\n");
         }
 
         var parts = new List<string>();

@@ -22,7 +22,7 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
     private HttpRequestMessage NewRequest(string relativeUrl)
     {
         if (string.IsNullOrWhiteSpace(_options.Token))
-            throw new ApiException(500, "Token do GitLab não configurado. Rode o setup.ps1 ou defina GitLab:Token nos user secrets.");
+            throw new ApiException(500, "GitLab token not configured. Run setup.ps1 or set GitLab:Token in the user secrets.");
 
         var request = new HttpRequestMessage(HttpMethod.Get, $"{_options.BaseUrl.TrimEnd('/')}/api/v4/{relativeUrl}");
         request.Headers.Add("PRIVATE-TOKEN", _options.Token);
@@ -36,8 +36,7 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         return await SendAsync<GitLabCompareResult>(url, ct);
     }
 
-    /// <summary>Commit em que a branch de origem saiu do destino (o mesmo ponto que o compare usa).</summary>
-    /// <summary>Todos os arquivos do repositório em uma referência (lista paginada da API de árvore).</summary>
+    /// <summary>Every file of the repository at a reference (paginated tree API).</summary>
     public async Task<List<string>> ListFilesAsync(string projectPath, string reference, CancellationToken ct)
     {
         var files = new List<string>();
@@ -52,7 +51,7 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         return files;
     }
 
-    /// <summary>Branches cujo nome começa com o card (ex.: "ABC-123-…").</summary>
+    /// <summary>Branches whose name starts with the issue key (e.g. "ABC-123-…").</summary>
     public async Task<List<string>> FindBranchesAsync(string projectPath, string issueKey, CancellationToken ct)
     {
         var url = $"projects/{Uri.EscapeDataString(projectPath)}/repository/branches" +
@@ -62,26 +61,27 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         catch (ApiException ex) when (ex.StatusCode is 502 or 404)
         {
             throw new ApiException(ex.StatusCode,
-                $"o GitLab não deixou listar as branches ({ex.Message}). Provável falta de permissão: dê Read em Branch no token do GitLab");
+                $"GitLab did not allow listing branches ({ex.Message}). Probably a missing permission: give the GitLab token Read on Branch");
         }
         return branches.Select(b => b.Name).ToList();
     }
 
+    /// <summary>Commit where the source branch left the target (the same point compare uses).</summary>
     public async Task<string> GetMergeBaseAsync(string projectPath, string target, string source, CancellationToken ct)
     {
         var url = $"projects/{Uri.EscapeDataString(projectPath)}/repository/merge_base" +
                   $"?refs[]={Uri.EscapeDataString(target)}&refs[]={Uri.EscapeDataString(source)}";
         var commit = await SendAsync<GitLabCommit>(url, ct);
         if (string.IsNullOrEmpty(commit.Id))
-            throw new ApiException(502, "O GitLab não informou o ponto em que a branch saiu do destino (merge base).");
+            throw new ApiException(502, "GitLab did not return the point where the branch left the target (merge base).");
         return commit.Id;
     }
 
     public const int MaxRawFileBytes = 5 * 1024 * 1024;
 
     /// <summary>
-    /// Conteúdo completo de um arquivo em uma referência (branch ou commit).
-    /// Devolve IsBinary = true para arquivos que não são texto. Falhas viram erro: nunca devolve conteúdo parcial.
+    /// Full content of a file at a reference (branch or commit).
+    /// Returns IsBinary = true for non-text files. Failures become errors: it never returns partial content.
     /// </summary>
     public async Task<(string Content, bool IsBinary)> GetRawFileAsync(string projectPath, string filePath, string reference, CancellationToken ct)
     {
@@ -91,18 +91,18 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 
         if (response.StatusCode == HttpStatusCode.Forbidden)
-            throw new ApiException(502, $"O token do GitLab não tem permissão para ler o conteúdo de {filePath}. Confira a permissão Read em Code/Repository.");
+            throw new ApiException(502, $"The GitLab token is not allowed to read the content of {filePath}. Check the Read permission on Code/Repository.");
         if (!response.IsSuccessStatusCode)
-            throw new ApiException(502, $"Não consegui ler {filePath} ({reference}) no GitLab: {(int)response.StatusCode}. Sem ele, o diff ficaria incompleto.");
+            throw new ApiException(502, $"Could not read {filePath} ({reference}) on GitLab: {(int)response.StatusCode}. Without it, the diff would be incomplete.");
 
         if (response.Content.Headers.ContentLength is > MaxRawFileBytes)
-            throw new ApiException(422, $"{filePath} tem mais de 5 MB. Arquivos desse tamanho não são analisados.");
+            throw new ApiException(422, $"{filePath} is larger than 5 MB. Files this size are not analyzed.");
 
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
         if (bytes.Length > MaxRawFileBytes)
-            throw new ApiException(422, $"{filePath} tem mais de 5 MB. Arquivos desse tamanho não são analisados.");
+            throw new ApiException(422, $"{filePath} is larger than 5 MB. Files this size are not analyzed.");
 
-        // Byte nulo nos primeiros 8 KB: mesmo critério do git para arquivo binário
+        // NUL byte in the first 8 KB: the same rule git uses for binary files
         if (bytes.AsSpan(0, Math.Min(bytes.Length, 8000)).IndexOf((byte)0) >= 0)
             return ("", true);
 
@@ -115,7 +115,7 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
                   $"?source_branch={Uri.EscapeDataString(source)}&target_branch={Uri.EscapeDataString(target)}" +
                   $"&state=all&order_by=created_at&sort=asc&per_page=20";
         var list = await SendAsync<List<GitLabMergeRequest>>(url, ct);
-        // O primeiro MR criado depois da geração é o que nasceu daquela tela
+        // The first MR created after the generation is the one that came from that screen
         return list.FirstOrDefault(mr => mr.CreatedAt >= createdAfter.AddMinutes(-1));
     }
 
@@ -125,14 +125,14 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         using var response = await http.SendAsync(request, ct);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
-            throw new ApiException(502, "O GitLab recusou o token (401). Confira se ele existe, não expirou e tem o escopo read_api.");
+            throw new ApiException(502, "GitLab rejected the token (401). Check that it exists, has not expired and has read permissions.");
         if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new ApiException(404, "Projeto ou branch não encontrado no GitLab. Confira se a branch de origem já foi enviada (push).");
+            throw new ApiException(404, "Project or branch not found on GitLab. Check that the source branch has been pushed.");
         if (!response.IsSuccessStatusCode)
-            throw new ApiException(502, $"Erro do GitLab: {(int)response.StatusCode} {response.ReasonPhrase}");
+            throw new ApiException(502, $"GitLab error: {(int)response.StatusCode} {response.ReasonPhrase}");
 
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct)
-               ?? throw new ApiException(502, "Resposta vazia do GitLab.");
+               ?? throw new ApiException(502, "Empty response from GitLab.");
     }
 }
 
@@ -148,7 +148,7 @@ public sealed class JiraClient(HttpClient http, IOptions<JiraOptions> options, I
 
         try
         {
-            // API v2 devolve a descrição em texto, mais simples que o formato ADF da v3
+            // API v2 returns the description as text, simpler than the ADF format of v3
             var url = $"{_options.BaseUrl.TrimEnd('/')}/rest/api/2/issue/{Uri.EscapeDataString(key)}?fields=summary,description";
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             var auth = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{_options.Email}:{_options.ApiToken}"));
@@ -157,7 +157,7 @@ public sealed class JiraClient(HttpClient http, IOptions<JiraOptions> options, I
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("Jira respondeu {Status} para {Key}; seguindo sem o card.", (int)response.StatusCode, key);
+                logger.LogWarning("Jira returned {Status} for {Key}; continuing without the issue.", (int)response.StatusCode, key);
                 return null;
             }
 
@@ -170,8 +170,8 @@ public sealed class JiraClient(HttpClient http, IOptions<JiraOptions> options, I
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // O card é contexto extra: se falhar, a descrição sai só com o diff
-            logger.LogWarning(ex, "Falha ao buscar o card {Key} no Jira; seguindo sem ele.", key);
+            // The issue is extra context: if it fails, the description is based on the diff only
+            logger.LogWarning(ex, "Failed to fetch issue {Key} from Jira; continuing without it.", key);
             return null;
         }
     }
@@ -181,7 +181,7 @@ public sealed class JiraClient(HttpClient http, IOptions<JiraOptions> options, I
 
 public sealed record ClaudeResult(string Text, int InputTokens, int OutputTokens);
 
-/// <summary>API paga da Anthropic (Claude Console). Opcional: o padrão é o Claude Code da assinatura.</summary>
+/// <summary>Paid Anthropic API (Claude Console). Optional: the default is Claude Code with your subscription.</summary>
 public sealed class ClaudeClient(HttpClient http, IOptions<AnthropicOptions> options) : ILlmClient
 {
     private readonly AnthropicOptions _options = options.Value;
@@ -192,7 +192,7 @@ public sealed class ClaudeClient(HttpClient http, IOptions<AnthropicOptions> opt
     public async Task<ClaudeResult> CompleteAsync(string system, string user, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
-            throw new ApiException(500, "Chave da Anthropic não configurada. Para usar a assinatura, defina Llm:Provider como ClaudeCode no appsettings.json.");
+            throw new ApiException(500, "Anthropic API key not configured. To use your subscription, set Llm:Provider to ClaudeCode in appsettings.json.");
 
         var payload = new
         {
@@ -204,7 +204,7 @@ public sealed class ClaudeClient(HttpClient http, IOptions<AnthropicOptions> opt
 
         using var request = new HttpRequestMessage(HttpMethod.Post, $"{_options.BaseUrl.TrimEnd('/')}/v1/messages")
         {
-            // StringContent envia Content-Length (JsonContent usaria envio em partes)
+            // StringContent sends Content-Length (JsonContent would use chunked transfer)
             Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
         };
         request.Headers.Add("x-api-key", _options.ApiKey);
@@ -216,7 +216,7 @@ public sealed class ClaudeClient(HttpClient http, IOptions<AnthropicOptions> opt
         if (!response.IsSuccessStatusCode)
         {
             var detail = TryGetErrorMessage(body) ?? response.ReasonPhrase;
-            throw new ApiException(502, $"Erro da API da Anthropic ({(int)response.StatusCode}): {detail}");
+            throw new ApiException(502, $"Anthropic API error ({(int)response.StatusCode}): {detail}");
         }
 
         var json = JsonNode.Parse(body)!;

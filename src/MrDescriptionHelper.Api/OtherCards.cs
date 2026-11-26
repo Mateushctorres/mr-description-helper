@@ -3,9 +3,9 @@ using System.Text.RegularExpressions;
 namespace MrDescriptionHelper;
 
 /// <summary>
-/// Descobre se o MR leva alterações de outros cards: commits que citam outro card e cuja branch ainda não entrou no
-/// destino. Os arquivos de cada card vêm da comparação destino → branch do outro card, e não da mensagem dos commits
-/// (que pode estar com o card errado).
+/// Finds out whether the MR carries changes from other issues: commits that mention another issue whose branch is not
+/// in the target yet. Each issue's files come from comparing target → the other issue's branch, not from the commit
+/// messages (which may name the wrong issue).
 /// </summary>
 public sealed class OtherCardResolver(GitLabClient gitLab, ILogger<OtherCardResolver> logger)
 {
@@ -19,7 +19,7 @@ public sealed class OtherCardResolver(GitLabClient gitLab, ILogger<OtherCardReso
         IReadOnlyList<GitLabCommit> commits, IReadOnlyList<string> includedFiles, IReadOnlyList<GitLabDiff> mrDiffs,
         CancellationToken ct)
     {
-        // Commits de merge (ex.: "Merge branch 'ABC-456-…' into 'release'") não indicam alteração de outro card
+        // Merge commits (e.g. "Merge branch 'ABC-456-…' into 'release'") do not mean changes from another issue
         var keys = commits
             .Where(c => !IsMerge(c))
             .SelectMany(c => AnyIssueKey.Matches(c.Title).Select(m => m.Groups[1].Value))
@@ -31,7 +31,7 @@ public sealed class OtherCardResolver(GitLabClient gitLab, ILogger<OtherCardReso
         var result = new List<OtherCard>();
         foreach (var key in keys)
         {
-            // Destino já é a branch desse card: as alterações dele não entram no diff
+            // The target already is that issue's branch: its changes are not in the diff
             if (ProductProfiles.ExtractIssueKey(request.TargetBranch) == key) continue;
 
             string? branch = null;
@@ -48,13 +48,13 @@ public sealed class OtherCardResolver(GitLabClient gitLab, ILogger<OtherCardReso
                     var otherDiffs = other.Diffs.ToDictionary(d => string.IsNullOrEmpty(d.NewPath) ? d.OldPath : d.NewPath, d => d.Diff);
                     files = includedFiles.Where(otherDiffs.ContainsKey).ToList();
 
-                    // Arquivo também alterado por este card: o diff do MR é diferente do diff só do outro card
+                    // File also changed by this issue: the MR diff differs from the other issue's own diff
                     var mrByPath = mrDiffs.GroupBy(d => string.IsNullOrEmpty(d.NewPath) ? d.OldPath : d.NewPath)
                                           .ToDictionary(g => g.Key, g => g.First().Diff);
                     shared = files.Where(f => !mrByPath.TryGetValue(f, out var mine) || string.IsNullOrEmpty(mine) ||
                                               string.IsNullOrEmpty(otherDiffs[f]) || mine != otherDiffs[f]).ToList();
 
-                    // Commit que cita o card mas não está na branch dele: mensagem com o card errado
+                    // Commit that mentions the issue but is not in its branch: message with the wrong issue
                     var otherShas = other.Commits.Select(c => c.Id).ToHashSet();
                     mislabeled = commits
                         .Where(c => AnyIssueKey.Matches(c.Title).Any(m => m.Groups[1].Value == key))
@@ -66,13 +66,13 @@ public sealed class OtherCardResolver(GitLabClient gitLab, ILogger<OtherCardReso
             catch (ApiException ex)
             {
                 error = ex.Message;
-                logger.LogWarning("Não consegui comparar com a branch do card {Key}: {Message}", key, ex.Message);
+                logger.LogWarning("Could not compare with the branch of issue {Key}: {Message}", key, ex.Message);
             }
 
             if (branch is null && error is null)
-                error = $"nenhuma branch começando com \"{key}-\" foi encontrada no GitLab";
+                error = $"no branch starting with \"{key}-\" was found on GitLab";
 
-            // Branch encontrada, mas nenhum arquivo dela está no diff: o card não contribui com nada neste MR
+            // Branch found, but none of its files are in the diff: the issue contributes nothing to this MR
             if (branch is not null && files.Count == 0) continue;
 
             result.Add(new OtherCard(key, branch, files, shared, mislabeled, error));

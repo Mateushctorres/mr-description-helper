@@ -7,7 +7,8 @@ public sealed record GenerateRequest(
     string SourceBranch,
     string TargetBranch,
     string? Title,
-    bool Regenerate = false);
+    bool Regenerate = false,
+    string? Language = null);
 
 public sealed record GenerateResponse(
     string Description,
@@ -28,7 +29,8 @@ public sealed record GenerateResponse(
     string Model,
     string Provider,
     string GeneratorVersion,
-    string GenerationId);
+    string GenerationId,
+    string Language = "pt-BR");
 
 // ----- GitLab compare API -----
 
@@ -59,10 +61,10 @@ public sealed class GitLabDiff
     [JsonPropertyName("collapsed")] public bool Collapsed { get; set; }
     [JsonPropertyName("too_large")] public bool TooLarge { get; set; }
 
-    /// <summary>True quando o GitLab recolheu o diff e a API o recalculou a partir das duas versões do arquivo.</summary>
+    /// <summary>True when GitLab collapsed the diff and the API recalculated it from both versions of the file.</summary>
     [JsonIgnore] public bool Reconstructed { get; set; }
 
-    /// <summary>Descrição usada no lugar do diff quando não há texto (ex.: arquivo binário).</summary>
+    /// <summary>Text used instead of the diff when there is none (e.g. binary file).</summary>
     [JsonIgnore] public string? Note { get; set; }
     [JsonPropertyName("generated_file")] public bool? GeneratedFile { get; set; }
 }
@@ -72,7 +74,7 @@ public sealed class GitLabBranch
     [JsonPropertyName("name")] public string Name { get; set; } = "";
 }
 
-/// <summary>Outro card cujas alterações entram neste MR (branch criada a partir de outra ainda não mergeada).</summary>
+/// <summary>Another issue whose changes are part of this MR (branch created from another unmerged branch).</summary>
 public sealed record OtherCard(string Key, string? Branch, IReadOnlyList<string> Files, IReadOnlyList<string> SharedFiles,
     IReadOnlyList<GitLabCommit> MislabeledCommits, string? LookupError = null);
 
@@ -97,7 +99,7 @@ public sealed class GitLabMergeRequest
 
 public sealed record JiraIssue(string Key, string Summary, string? Description);
 
-// ----- Log de gerações -----
+// ----- Generation log -----
 
 public sealed class GenerationRecord
 {
@@ -111,6 +113,7 @@ public sealed class GenerationRecord
     public string Model { get; set; } = "";
     public string Provider { get; set; } = "";
     public string GeneratorVersion { get; set; } = "";
+    public string Language { get; set; } = "";
     public int InputTokens { get; set; }
     public int OutputTokens { get; set; }
     public decimal EstimatedCostUsd { get; set; }

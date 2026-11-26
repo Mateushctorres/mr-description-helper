@@ -1,196 +1,199 @@
 # MR Description Helper
 
-*Fills in GitLab merge request descriptions with AI from the full branch diff, without ever creating the MR.
-Runs locally (Chrome/Edge extension + ASP.NET Core 8 API) and writes in Brazilian Portuguese.*
+Fills in the description of a new GitLab merge request with AI, from the full diff of the branches.
+The dev reviews the text and creates the MR: the tool **never creates anything** on GitLab.
 
-Preenche a descrição de novos merge requests no GitLab usando IA, a partir do diff completo das branches.
-O dev revisa e cria o MR manualmente: a ferramenta **nunca cria nada** no GitLab.
+Descriptions can be written in **Brazilian Portuguese, English or Spanish**.
 
-Roda inteira na sua máquina: uma extensão do Chrome/Edge e uma API local em ASP.NET Core 8. A IA é chamada
-pelo **Claude Code** da sua assinatura (sem custo extra) ou, se preferir, pela API da Anthropic.
+Everything runs on your machine: a Chrome/Edge extension and a local ASP.NET Core 8 API. The AI is called through
+**Claude Code** with your Claude subscription (no extra cost) or, if you prefer, through the Anthropic API.
 
-## Como funciona
+## How it works
 
-1. Você clica em **Comparar branches e continuar** (Compare branches and continue) no GitLab.
-2. A extensão percebe a tela de novo MR e envia o projeto e as branches para a API local.
-3. A API busca o diff no GitLab e calcula fatos que a IA não precisa adivinhar: quantidade de testes por
-   arquivo, projeto e filtro do `dotnet test`, namespaces testados, projetos alterados, chaves de tradução
-   renomeadas e outros cards incluídos no MR.
-4. A IA escreve a descrição com esses dados. As instruções exigem só fatos verificáveis no diff.
-5. A extensão preenche a descrição, só se ela estiver vazia ou com o texto que o próprio GitLab colocou.
-   Se você já escreveu algo, aparece o botão **Inserir descrição** e nada é sobrescrito.
+1. You click **Compare branches and continue** on GitLab.
+2. The extension detects the new MR screen and sends the project and branches to the local API.
+3. The API fetches the diff from GitLab and computes facts the AI should not have to guess: number of tests per
+   file, test project and `dotnet test` filter, tested namespaces, changed projects, renamed translation keys and
+   other issues included in the MR.
+4. The AI writes the description from that data. The instructions require facts that can be verified in the diff.
+5. The extension fills in the description, but only if it is empty or still has the text GitLab put there.
+   If you already wrote something, an **Insert description** button appears and nothing is overwritten.
 
-**O diff é sempre completo.** Quando o GitLab recolhe o diff de um arquivo grande, a API busca as duas versões
-do arquivo e calcula o diff ela mesma. MRs grandes são analisados em partes. Se algum arquivo não puder ser lido,
-a API mostra um erro em vez de gerar uma descrição parcial.
+**The diff is always complete.** When GitLab collapses the diff of a large file, the API fetches both versions of
+the file and computes the diff itself. Large MRs are analyzed in parts. If a file cannot be read, the API shows an
+error instead of generating a partial description.
 
-O painel da extensão também mostra **avisos de revisão** que não entram na descrição: configuração de CI
-alterada, arquivos que o texto não cita, commits que citam outro card, título com card diferente da branch.
+The extension panel also shows **review warnings** that do not go into the description: CI configuration changed,
+files the text does not mention, commits that mention another issue, title with a different issue than the branch.
 
 ```
-extension/                     Extensão do Chrome/Edge (Manifest V3, JavaScript sem build)
-src/MrDescriptionHelper.Api/   API local em ASP.NET Core 8, sem pacotes NuGet externos
-setup.ps1                      Configura tokens (user secrets do .NET) e a configuração do time
+extension/                     Chrome/Edge extension (Manifest V3, plain JavaScript, no build)
+src/MrDescriptionHelper.Api/   Local ASP.NET Core 8 API, no external NuGet packages
+setup.ps1                      Sets up tokens (.NET user secrets) and the team configuration
 ```
 
-## Pré-requisitos
+## Requirements
 
-- **Permissão para enviar o código ao provedor de IA.** Confirme a política da sua empresa antes de usar.
-- Windows com PowerShell, **.NET 8 SDK** (`dotnet --list-sdks`) e Chrome ou Edge.
-- **Claude Code** instalado e logado (`claude --version`; se precisar, rode `claude` e use `/login`).
-- **Token do GitLab somente leitura**. Pode ser:
-  - *fine-grained*: **Read** em **Code**, **Commit**, **Merge Request**, **Repository** e **Branch** para os
-    projetos que você vai usar; ou
-  - *legado*: escopo **`read_api`**.
+- **Permission to send the code to the AI provider.** Check your company policy before using it.
+- Windows with PowerShell, the **.NET 8 SDK** (`dotnet --list-sdks`) and Chrome or Edge.
+- **Claude Code** installed and logged in (`claude --version`; if needed, run `claude` and use `/login`).
+- A **read-only GitLab token**, either:
+  - *fine-grained*: **Read** on **Code**, **Commit**, **Merge Request**, **Repository** and **Branch** for the
+    projects you will use; or
+  - *legacy*: the **`read_api`** scope.
 
-  Coloque data de expiração. A permissão de **Branch** é usada para separar os arquivos quando o MR inclui
-  outro card.
-- Opcional: **API token do Jira**, para usar o card como contexto.
+  Set an expiration date. **Branch** permission is used to split the files by issue when the MR includes another one.
+- Optional: a **Jira API token**, to use the issue as context.
 
-## Instalação
+## Installation
 
-### 1. Configuração do time
+### 1. Team configuration
 
-A API só aceita projetos de um grupo configurado e usa perfis de produto (contexto, riscos típicos e
-conhecimento do time) e um glossário. Tudo isso fica em `src/MrDescriptionHelper.Api/appsettings.Local.json`,
-que **não vai para o Git**.
+The API only accepts projects from a configured group, and uses product profiles (context, typical risks and team
+knowledge), a glossary and a default language. All of this lives in `src/MrDescriptionHelper.Api/appsettings.Local.json`,
+which **is not committed to Git**.
 
-- Se o seu time já tem esse arquivo, copie para essa pasta.
-- Se não tem, o `setup.ps1` cria um básico. Para montar os perfis e o glossário, veja o
-  [`appsettings.Local.example.json`](src/MrDescriptionHelper.Api/appsettings.Local.example.json) e a
-  seção [Perfis de produto](#perfis-de-produto).
+- If your team already has this file, copy it to that folder.
+- If not, `setup.ps1` creates a basic one. To write profiles and a glossary, see
+  [`appsettings.Local.example.json`](src/MrDescriptionHelper.Api/appsettings.Local.example.json) and
+  [Product profiles](#product-profiles).
 
 ### 2. Tokens
 
-No PowerShell, na pasta do projeto:
+In PowerShell, in the project folder:
 
 ```powershell
 .\setup.ps1
 ```
 
-Se o Windows bloquear o script, rode antes `Set-ExecutionPolicy -Scope Process Bypass`.
-Os tokens ficam nos *user secrets* do .NET, no seu perfil do Windows, fora da pasta do projeto.
-No fim, o script mostra o **token local**: ele liga a extensão à API.
+If Windows blocks the script, run `Set-ExecutionPolicy -Scope Process Bypass` first.
+Tokens are stored in the .NET *user secrets*, in your Windows profile, outside the project folder.
+At the end, the script prints the **local token**: it connects the extension to the API.
 
 ### 3. API
 
-Deixe um terminal aberto com:
+Keep a terminal open with:
 
 ```powershell
 dotnet run --project src\MrDescriptionHelper.Api
 ```
 
-Ela escuta só em `http://127.0.0.1:5179`. Teste em `http://127.0.0.1:5179/health`.
+It listens only on `http://127.0.0.1:5179`. Check `http://127.0.0.1:5179/health`.
 
-### 4. Extensão
+### 4. Extension
 
-1. Abra `chrome://extensions` (ou `edge://extensions`) e ative o **Modo do desenvolvedor**.
-2. Clique em **Carregar sem compactação** e escolha a pasta `extension`.
-3. Em **Detalhes → Opções da extensão**:
-   - **Grupo do GitLab:** o endereço do grupo onde a extensão vai funcionar, ex.: `https://gitlab.com/meu-grupo/`.
-     O navegador pede permissão para esse site; aceite.
-   - **Token local:** o que o `setup.ps1` mostrou.
-4. Clique em **Testar conexão** e recarregue a página do GitLab.
+1. Open `chrome://extensions` (or `edge://extensions`) and turn on **Developer mode**.
+2. Click **Load unpacked** and pick the `extension` folder.
+3. In **Details → Extension options**:
+   - **GitLab group:** the address of the group where the extension will work, e.g. `https://gitlab.com/my-group/`.
+     The browser asks for permission for that site; accept it.
+   - **Description language:** Português (Brasil), English, Español, or the API default.
+   - **Local token:** the one `setup.ps1` printed.
+4. Click **Test connection** and reload the GitLab page.
 
-## Uso no dia a dia
+## Daily use
 
-1. Inicie a API (`dotnet run --project src\MrDescriptionHelper.Api`).
-2. No GitLab, abra **Novo merge request**, escolha as branches e clique em **Comparar branches e continuar**.
-3. Espere o painel no canto inferior direito. A descrição é preenchida sozinha.
-4. Leia os avisos do painel, revise o texto e crie o MR.
+1. Start the API (`dotnet run --project src\MrDescriptionHelper.Api`).
+2. On GitLab, open **New merge request**, pick the branches and click **Compare branches and continue**.
+3. Wait for the panel in the bottom-right corner. The description is filled in automatically.
+4. Read the panel warnings, review the text and create the MR.
 
-- **Gerar de novo:** o botão do painel ignora o cache (útil depois de um push novo).
-- **Branch criada a partir de outra que ainda não foi mergeada:** a descrição diz que o MR também contém o
-  outro card e separa "O que mudou" por card. Se preferir um MR só com o seu card, use a branch do outro card
-  como destino.
-- **Editor rich text:** a extensão muda para texto simples antes de preencher, para o markdown ficar exato.
-  Se nada funcionar, o texto é copiado para você colar com Ctrl+V.
+- **Generate again:** the panel button skips the cache (useful after a new push).
+- **Branch created from another branch that is not merged yet:** the description says the MR also contains the
+  other issue and splits "What changed" by issue. If you want an MR with only your issue, use the other issue's
+  branch as the target.
+- **Rich text editor:** the extension switches to plain text before filling in, so the markdown is exact.
+  If nothing works, the text is copied for you to paste with Ctrl+V.
 
-**Depois de atualizar o projeto:** mudanças na API pedem reiniciar a API (Ctrl+C e `dotnet run` de novo).
-Mudanças na extensão pedem clicar em **Recarregar** em `chrome://extensions` e recarregar a página do GitLab.
+**After updating the project:** API changes need an API restart (Ctrl+C and `dotnet run` again).
+Extension changes need **Reload** in `chrome://extensions` and a reload of the GitLab page.
 
-## Formato da descrição
+## Description format
 
-- **MR com código de produção:** Resumo, O que mudou (todos os arquivos de produção citados, regras de negócio do
-  código novo), Riscos e pontos de atenção (no máximo 3, só o que o diff mostra) e Como testar (passos para o QA).
-- **MR só de testes:** frase fixa com a contagem exata de testes e os namespaces testados, e os comandos
-  `dotnet test` com o filtro dos namespaces alterados.
-- Comentários `// Comportamento atual:`, `// Defeito:` ou `// Bug:` nos testes entram nos riscos com o texto do
-  próprio teste.
+Section headings follow the chosen language (e.g. Summary / What changed / Risks and points of attention / How to test).
 
-## Perfis de produto
+- **MR with production code:** summary, what changed (every production file mentioned, business rules of new code),
+  risks (at most 3, only what the diff shows) and how to test (steps for QA).
+- **Tests-only MR:** a fixed sentence with the exact number of tests and the tested namespaces, and the `dotnet test`
+  commands with the filter for the changed namespaces.
+- Comments `// Current behavior:`, `// Defect:` or `// Bug:` in the tests (also `// Comportamento atual:` and
+  `// Comportamiento actual:`) go into the risks with the test's own text.
 
-No `appsettings.Local.json`, a seção `Team` diz à IA para quem ela escreve e o que sabe sobre cada produto:
+## Product profiles
 
-| Chave | Para que serve |
+In `appsettings.Local.json`, the `Team` section tells the AI who it writes for and what it knows about each product:
+
+| Key | Purpose |
 |---|---|
-| `Team:Name` | Quem lê as descrições, ex.: `o time de desenvolvimento da Empresa X`. |
-| `Team:DefaultProductName` | Nome do produto quando nenhum perfil casa com o projeto. |
-| `Team:Glossary` | Termos do código e como escrevê-los em português, um item por linha. |
-| `Team:Profiles[].Match` | Trecho do caminho do projeto no GitLab, ex.: `/backend/`. Vale o primeiro que casar. |
-| `Team:Profiles[].Name` | Nome do produto na descrição. |
-| `Team:Profiles[].Guidance` | Contexto do produto, riscos típicos e conhecimento do time, uma linha por item. |
-| `Team:Profiles[].TestsOnlyRisk` | Linha fixa de Riscos em MR só de testes. Vazio usa a linha padrão. |
+| `Team:Name` | Who reads the descriptions, e.g. `the development team of Company X`. |
+| `Team:Language` | Default description language: `pt-BR`, `en` or `es`. The extension option overrides it. |
+| `Team:DefaultProductName` | Product name when no profile matches the project. |
+| `Team:Glossary` | Code terms and how to write them, one item per line. |
+| `Team:Profiles[].Match` | Part of the project path on GitLab, e.g. `/backend/`. The first match wins. |
+| `Team:Profiles[].Name` | Product name in the description. |
+| `Team:Profiles[].Guidance` | Product context, typical risks and team knowledge, one line per item. |
+| `Team:Profiles[].TestsOnlyRisk` | Fixed risks line for tests-only MRs. Empty uses the default line of the chosen language. |
 
-Boas instruções de perfil são **fatos que o diff não mostra**: por onde uma rotina é executada (para o
-"Como testar"), o que precisa ser atualizado junto no deploy, termos que o time usa. Quando uma descrição errar
-por falta de contexto, acrescente uma linha ao perfil em vez de corrigir à mão.
+Good profile instructions are **facts the diff does not show**: where a routine runs (for "How to test"), what must be
+updated together on deploy, terms the team uses. When a description gets something wrong for lack of context, add a
+line to the profile instead of fixing it by hand. Profiles and the glossary can be written in any language.
 
-## Configuração
+## Configuration
 
-Os valores padrão ficam em `src/MrDescriptionHelper.Api/appsettings.json`. Para mudar, use o
-`appsettings.Local.json`.
+Defaults are in `src/MrDescriptionHelper.Api/appsettings.json`. To change them, use `appsettings.Local.json`.
 
-| Chave | Padrão | Para que serve |
+| Key | Default | Purpose |
 |---|---|---|
-| `Helper:AllowedProjectPrefix` | (obrigatório) | Só projetos com esse prefixo são aceitos, ex.: `meu-grupo/meus-projetos/`. |
-| `GitLab:BaseUrl` | `https://gitlab.com` | Endereço do GitLab, se for self-hosted. |
-| `Llm:Provider` | `ClaudeCode` | `ClaudeCode` usa sua assinatura. `Api` usa a API paga (exige `Anthropic:ApiKey` nos user secrets). |
-| `ClaudeCode:Model` | `haiku` | Troque por `sonnet` se a qualidade não bastar. Gasta mais do limite da assinatura. |
-| `ClaudeCode:Command` | `claude` | Caminho completo do Claude Code, se ele não estiver no PATH. |
-| `ClaudeCode:TimeoutSeconds` | `300` | Tempo máximo de cada chamada ao Claude Code. |
-| `Diff:MaxCharsPerCall` | `250000` | Tamanho de diff por chamada. MRs maiores são analisados em partes, sem cortar nada. |
+| `Helper:AllowedProjectPrefix` | (required) | Only projects with this prefix are accepted, e.g. `my-group/my-projects/`. |
+| `GitLab:BaseUrl` | `https://gitlab.com` | GitLab address, for self-hosted instances. |
+| `Team:Language` | `pt-BR` | Default description language. |
+| `Llm:Provider` | `ClaudeCode` | `ClaudeCode` uses your subscription. `Api` uses the paid API (needs `Anthropic:ApiKey` in the user secrets). |
+| `ClaudeCode:Model` | `haiku` | Switch to `sonnet` if quality is not enough. Uses more of the subscription limit. |
+| `ClaudeCode:Command` | `claude` | Full path to Claude Code, if it is not on the PATH. |
+| `ClaudeCode:TimeoutSeconds` | `300` | Maximum time for each Claude Code call. |
+| `Diff:MaxCharsPerCall` | `250000` | Diff size per call. Larger MRs are analyzed in parts, without cutting anything. |
 
-## Medindo o resultado
+## Measuring results
 
-Cada geração fica em `src/MrDescriptionHelper.Api/data/generations.jsonl` (fora do Git). Para comparar o que
-foi gerado com a descrição final dos MRs publicados:
+Each generation is saved in `src/MrDescriptionHelper.Api/data/generations.jsonl` (outside Git). To compare what was
+generated with the final description of the published MRs:
 
 ```
-http://127.0.0.1:5179/api/report?token=SEU_TOKEN_LOCAL
+http://127.0.0.1:5179/api/report?token=YOUR_LOCAL_TOKEN
 ```
 
-Em `byVersion`, por versão do gerador: `averageRetainedPercent` (quanto do texto gerado ficou),
-`averageSimilarityPercent` e `publishedUnchangedPercent` (MRs publicados sem ajuste).
+Under `byVersion`, per generator version: `averageRetainedPercent` (how much of the generated text stayed),
+`averageSimilarityPercent` and `publishedUnchangedPercent` (MRs published without edits).
 
-## Segurança
+## Security
 
-- Tokens ficam nos user secrets do .NET, nunca na extensão, no código ou no Git. A configuração do time fica no
-  `appsettings.Local.json`, que está no `.gitignore`.
-- A API escuta só em `127.0.0.1` e exige o token local em todas as chamadas, exceto `/health`.
-- A extensão só roda no grupo do GitLab configurado e só fala com a API local.
-- O token do GitLab é somente leitura. A ferramenta nunca cria nem altera nada no GitLab.
-- O Claude Code roda numa pasta vazia, sem ferramentas, sem MCP, sem comandos e sem salvar a sessão: o modelo só
-  lê os dados e devolve texto. O diff é tratado como dado, e as instruções mandam ignorar pedidos escritos nele.
-- Antes do envio, a API remove senhas, connection strings e tokens com formatos conhecidos. É uma proteção a mais,
-  não uma garantia: segredos não deveriam estar no código.
+- Tokens live in the .NET user secrets, never in the extension, the code or Git. The team configuration lives in
+  `appsettings.Local.json`, which is in `.gitignore`.
+- The API listens only on `127.0.0.1` and requires the local token on every call except `/health`.
+- The extension only runs on the configured GitLab group and only talks to the local API.
+- The GitLab token is read-only. The tool never creates or changes anything on GitLab.
+- Claude Code runs in an empty folder with no tools, no MCP, no commands and no saved session: the model only reads
+  the data and returns text. The diff is treated as data, and the instructions say to ignore requests written in it.
+- Before sending, the API redacts passwords, connection strings and tokens with known formats. This is an extra
+  safeguard, not a guarantee: secrets should not be in the code.
 
-## Problemas comuns
+## Troubleshooting
 
-| Sintoma | O que fazer |
+| Symptom | What to do |
 |---|---|
-| O painel não aparece | Confira o **Grupo do GitLab** nas opções, se a URL tem as branches (`merge_request[source_branch]`) e recarregue a página. |
-| "Não consegui falar com a API local" | A API não está rodando. Inicie com `dotnet run`. |
-| "Token local inválido" | O token das opções é diferente do `Helper:LocalToken`. Para ver: `dotnet user-secrets list --project src\MrDescriptionHelper.Api`. |
-| "Projeto fora do escopo configurado" | O projeto não começa com `Helper:AllowedProjectPrefix`. |
-| A API fecha ao iniciar | Falta `Helper:LocalToken` ou `Helper:AllowedProjectPrefix`. Rode o `setup.ps1`. |
-| "O GitLab recusou o token (401)" | Token expirado ou sem permissão. Gere outro e rode o `setup.ps1`. |
-| "Não deixou listar as branches" | Falta **Read** em **Branch** no token. |
-| "Não consegui ler ... no GitLab" | Falta **Read** em **Code** ou **Repository** no token. |
-| "O Claude Code não está logado" | Rode `claude` no terminal e faça `/login`. |
-| "Limite de uso da assinatura atingido" | Os limites são compartilhados com seu uso do Claude Code. Espere a janela renovar. |
-| "Projeto ou branch não encontrado" | A branch de origem ainda não foi enviada (push). |
+| The panel does not appear | Check the **GitLab group** in the options, that the URL has the branches (`merge_request[source_branch]`), and reload the page. |
+| "Could not reach the local API" | The API is not running. Start it with `dotnet run`. |
+| "Invalid local token" | The token in the options differs from `Helper:LocalToken`. To see it: `dotnet user-secrets list --project src\MrDescriptionHelper.Api`. |
+| "Project outside the configured scope" | The project does not start with `Helper:AllowedProjectPrefix`. |
+| The API exits on startup | `Helper:LocalToken` or `Helper:AllowedProjectPrefix` is missing. Run `setup.ps1`. |
+| "GitLab rejected the token (401)" | Token expired or without permission. Create another one and run `setup.ps1`. |
+| "GitLab did not allow listing branches" | The token is missing **Read** on **Branch**. |
+| "Could not read ... on GitLab" | The token is missing **Read** on **Code** or **Repository**. |
+| "Claude Code is not logged in" | Run `claude` in a terminal and use `/login`. |
+| "Subscription usage limit reached" | The limits are shared with your Claude Code usage. Wait for the window to reset. |
+| "Project or branch not found" | The source branch has not been pushed yet. |
+| The language did not change | Save the options and reload the GitLab page. |
 
-## Licença
+## License
 
 [MIT](LICENSE)

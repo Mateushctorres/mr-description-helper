@@ -14,7 +14,7 @@ public sealed record EvaluationItem(
     long DurationMs,
     bool DiffTruncated);
 
-/// <summary>Resultado de uma versão do gerador nos MRs publicados.</summary>
+/// <summary>Results of one generator version on published MRs.</summary>
 public sealed record VersionSummary(
     string Version,
     int MergeRequests,
@@ -34,15 +34,15 @@ public sealed record EvaluationReport(
     IReadOnlyList<EvaluationItem> Items);
 
 /// <summary>
-/// Compara o texto gerado com a descrição final do MR.
-/// "Retido": parte do texto gerado que continuou no MR.
-/// "Similaridade": quão parecidos são os dois textos como um todo (também pune o que o dev acrescentou).
+/// Compares the generated text with the final MR description.
+/// "Retained": share of the generated text that stayed in the MR.
+/// "Similarity": how alike the two texts are overall (also penalizes what the dev added).
 /// </summary>
 public static class TextSimilarity
 {
     private const int MaxWords = 1500;
 
-    /// <summary>Similaridade a partir da qual o MR conta como "publicado sem ajuste".</summary>
+    /// <summary>Similarity from which the MR counts as "published unchanged".</summary>
     public const double UnchangedThreshold = 99.0;
     private static readonly Regex WordRegex = new(@"[\p{L}\p{N}_]+", RegexOptions.Compiled);
 
@@ -67,7 +67,7 @@ public static class TextSimilarity
 
     private static int LongestCommonSubsequence(string[] a, string[] b)
     {
-        // Programação dinâmica com duas linhas: O(n*m) de tempo e O(m) de memória
+        // Two-row dynamic programming: O(n*m) time and O(m) memory
         var prev = new int[b.Length + 1];
         var curr = new int[b.Length + 1];
         for (var i = 1; i <= a.Length; i++)

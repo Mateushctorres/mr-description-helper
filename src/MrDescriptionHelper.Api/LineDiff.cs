@@ -3,15 +3,15 @@ using System.Text;
 namespace MrDescriptionHelper;
 
 /// <summary>
-/// Gera um diff unificado (o mesmo formato do git/GitLab) entre duas versões de um arquivo.
-/// Usado quando o GitLab "recolhe" o diff de arquivos grandes e o devolve vazio.
-/// Algoritmo de Myers: encontra o menor conjunto de linhas adicionadas e removidas.
+/// Builds a unified diff (same format as git/GitLab) between two versions of a file.
+/// Used when GitLab "collapses" the diff of large files and returns it empty.
+/// Myers algorithm: finds the smallest set of added and removed lines.
 /// </summary>
 public static class LineDiff
 {
     private const int ContextLines = 3;
 
-    // Acima disso, o diff vira "substituição completa": continua completo, só fica mais longo
+    // Above this, the diff becomes a "full replacement": still complete, just longer
     private const int MaxEditDistance = 4000;
 
     private enum Op { Equal, Delete, Insert }
@@ -39,7 +39,7 @@ public static class LineDiff
     {
         int n = a.Length, m = b.Length;
 
-        // Prefixo e sufixo iguais: reduz bastante o trabalho em arquivos com poucas mudanças
+        // Equal prefix and suffix: cuts the work a lot for files with few changes
         var prefix = 0;
         while (prefix < n && prefix < m && a[prefix] == b[prefix]) prefix++;
         var suffix = 0;
@@ -64,7 +64,7 @@ public static class LineDiff
         return list;
     }
 
-    /// <summary>Myers O((N+M)·D). Devolve null se a distância passar do limite.</summary>
+    /// <summary>Myers O((N+M)·D). Returns null if the distance exceeds the limit.</summary>
     private static List<Edit>? Myers(string[] a, string[] b, int aStart, int aEnd, int bStart, int bEnd)
     {
         int n = aEnd - aStart, m = bEnd - bStart;
@@ -74,7 +74,7 @@ public static class LineDiff
         var max = Math.Min(n + m, MaxEditDistance);
         var offset = max + 1;
         var v = new int[2 * max + 3];
-        var trace = new List<int[]>(); // estado de v no início de cada passo d, só para k em [-d, d]
+        var trace = new List<int[]>(); // state of v at the start of each step d, only for k in [-d, d]
 
         for (var d = 0; d <= max; d++)
         {
@@ -96,7 +96,7 @@ public static class LineDiff
             }
         }
 
-        return null; // diferença grande demais: quem chamou usa a substituição completa
+        return null; // difference too large: the caller uses the full replacement
     }
 
     private static List<Edit> Backtrack(List<int[]> trace, int dFinal, int n, int m, int aStart, int bStart)
@@ -140,14 +140,14 @@ public static class LineDiff
         var i = 0;
         while (i < edits.Count)
         {
-            // Próxima mudança
+            // Next change
             while (i < edits.Count && edits[i].Op == Op.Equal) i++;
             if (i >= edits.Count) break;
 
             var start = Math.Max(0, i - ContextLines);
             var end = i;
 
-            // Junta mudanças separadas por até 2×contexto linhas iguais no mesmo bloco
+            // Merge changes separated by up to 2×context equal lines into the same hunk
             while (end < edits.Count)
             {
                 if (edits[end].Op != Op.Equal) { end++; continue; }
@@ -172,7 +172,7 @@ public static class LineDiff
     {
         int oldCount = 0, newCount = 0, oldStart = -1, newStart = -1;
 
-        // Posição de início: a primeira linha do bloco em cada lado
+        // Start position: the first line of the hunk on each side
         for (var i = start; i < end; i++)
         {
             var e = edits[i];
@@ -180,7 +180,7 @@ public static class LineDiff
             if (e.Op != Op.Delete) { if (newStart < 0) newStart = e.NewIndex; newCount++; }
         }
 
-        // Lado vazio: o git usa a linha anterior ao bloco
+        // Empty side: git uses the line before the hunk
         if (oldStart < 0) oldStart = PreviousIndex(edits, start, isOld: true);
         else oldStart += 1;
         if (newStart < 0) newStart = PreviousIndex(edits, start, isOld: false);

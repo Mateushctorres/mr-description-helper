@@ -9,6 +9,7 @@
   const ISSUE_KEY = /^\s*(?:DRAFT:\s*)?([A-Z][A-Z0-9]+-\d+)(?![A-Z0-9])/;
   const DEFAULTS = { autoInsert: true };
 
+  let t = (key) => key; // interface texts (i18n.js), loaded in start()
   let session = 0; // bumped on every new screen, to discard old responses
   let lastUrl = null;
 
@@ -185,25 +186,25 @@
         }
         [hidden] { display: none !important; }
       </style>
-      <div class="panel" role="region" aria-label="AI MR description">
+      <div class="panel" role="region" aria-label="${t('panelLabel')}">
         <header>
-          <strong>AI description</strong>
-          <button class="icon" data-action="close" title="Close" aria-label="Close">×</button>
+          <strong>${t('panelTitle')}</strong>
+          <button class="icon" data-action="close" title="${t('close')}" aria-label="${t('close')}">×</button>
         </header>
         <div class="body">
           <div class="status" data-ref="status"></div>
           <div class="warn" data-ref="warnings" hidden></div>
           <div class="actions" data-ref="actions" hidden>
-            <button class="primary" data-action="insert">Insert description</button>
-            <button data-action="copy">Copy</button>
-            <button data-action="regenerate">Generate again</button>
+            <button class="primary" data-action="insert">${t('insert')}</button>
+            <button data-action="copy">${t('copy')}</button>
+            <button data-action="regenerate">${t('regenerate')}</button>
           </div>
           <div class="actions" data-ref="setup" hidden>
-            <button class="primary" data-action="options">Open options</button>
-            <button data-action="retry">Try again</button>
+            <button class="primary" data-action="options">${t('openOptions')}</button>
+            <button data-action="retry">${t('retry')}</button>
           </div>
           <details data-ref="previewBox" hidden>
-            <summary>Show generated text</summary>
+            <summary>${t('showText')}</summary>
             <pre data-ref="preview"></pre>
           </details>
           <div class="meta" data-ref="meta"></div>
@@ -253,6 +254,8 @@
     if (!page || mySession !== session) return;
 
     const settings = await chrome.storage.local.get(DEFAULTS);
+    t = await mrhLoadTexts();
+    if (mySession !== session) return;
     const panel = createPanel();
     let result = null;
 
@@ -264,13 +267,13 @@
       const branchKey = issueKey(page.sourceBranch);
       const titleKey = issueKey(titleInput()?.value);
       if (branchKey && titleKey && branchKey !== titleKey) {
-        warnings.push(`The title mentions ${titleKey}, but the branch belongs to issue ${branchKey}. Check before creating.`);
+        warnings.push(t('titleMismatch', { title: titleKey, branch: branchKey }));
       }
       if (result && Array.isArray(result.warnings)) {
         warnings.push(...result.warnings);
       }
       if (result && result.diffTruncated) {
-        warnings.push('The diff was large and was sent incomplete. Review the description carefully.');
+        warnings.push(t('diffTruncated'));
       }
       panel.setWarnings(warnings);
     };
@@ -287,16 +290,16 @@
       panel.setBusy(false);
 
       if (method === 'textarea') {
-        panel.setStatus('Description filled in. Review it and create the MR when ready.');
+        panel.setStatus(t('filledTextarea'));
       } else if (method === 'plain-text') {
-        panel.setStatus('Description filled in plain text mode. You can switch back to rich text with the button below the editor.');
+        panel.setStatus(t('filledPlain'));
       } else if (method === 'rich-paste') {
-        panel.setStatus('Description pasted into the editor. Check the formatting before creating the MR.');
+        panel.setStatus(t('filledRich'));
       } else {
         const copied = await copy(result.description);
         panel.setStatus(copied
-          ? 'Could not fill in the field automatically. The text was copied: paste it with Ctrl+V.'
-          : 'Could not fill in the field. Open "Show generated text" and copy it manually.', true);
+          ? t('fillFailedCopied')
+          : t('fillFailed'), true);
       }
     };
 
@@ -304,8 +307,7 @@
       panel.showActions(false);
       panel.showSetup(false);
       panel.setBusy(true);
-      panel.setStatus((regenerate ? 'Generating a new description…' : 'Reading the changes and generating the description…') +
-        ' Large MRs can take a few minutes.');
+      panel.setStatus((regenerate ? t('generatingNew') : t('generating')) + t('largeMrHint'));
 
       const response = await chrome.runtime.sendMessage({
         type: 'describe',
@@ -315,7 +317,7 @@
 
       panel.setBusy(false);
       if (!response || !response.ok) {
-        panel.setStatus((response && response.error) || 'Unknown error.', true);
+        panel.setStatus((response && response.error) || t('unknownError'), true);
         panel.showSetup(true);
         return;
       }
@@ -327,10 +329,10 @@
 
       const seconds = (result.durationMs / 1000).toFixed(1);
       const cost = result.provider === 'ClaudeCode'
-        ? 'subscription'
+        ? t('subscription')
         : `US$ ${Number(result.estimatedCostUsd).toFixed(4)}`;
       panel.setMeta(
-        `${result.filesIncluded} files${result.parts > 1 ? ` · ${result.parts} parts` : ''} · ` +
+        `${result.filesIncluded} ${t('files')}${result.parts > 1 ? ` · ${result.parts} ${t('parts')}` : ''} · ` +
         `${result.inputTokens + result.outputTokens} tokens · ` +
         `${cost} · ${seconds}s${result.fromCache ? ' · cache' : ''}` +
         (result.language ? ` · ${result.language}` : '') +
@@ -340,7 +342,7 @@
       if (settings.autoInsert && descriptionUntouched()) {
         await insert();
       } else {
-        panel.setStatus('Description ready. The current description was edited, so nothing was replaced: use "Insert description" to swap it.');
+        panel.setStatus(t('readyEdited'));
       }
     };
 
@@ -352,11 +354,11 @@
           break;
         case 'insert':
           if (!result) return;
-          if (!descriptionUntouched() && !confirm('Replace the current description with the generated one?')) return;
+          if (!descriptionUntouched() && !confirm(t('confirmReplace'))) return;
           await insert();
           break;
         case 'copy':
-          if (result) panel.setStatus((await copy(result.description)) ? 'Text copied.' : 'Could not copy.', false);
+          if (result) panel.setStatus((await copy(result.description)) ? t('copied') : t('copyFailed'), false);
           break;
         case 'regenerate':
           await generate(true);

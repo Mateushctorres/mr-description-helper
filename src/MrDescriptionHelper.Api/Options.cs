@@ -62,7 +62,10 @@ public sealed class TeamOptions
     public string Name { get; set; } = "";
 
     /// <summary>Description language when the extension does not send one: pt-BR, en or es.</summary>
-    public string Language { get; set; } = "pt-BR";
+    public string Language { get; set; } = "en";
+
+    /// <summary>False: the extension hides the language option and the API always uses Language.</summary>
+    public bool AllowLanguageChoice { get; set; } = true;
 
     /// <summary>Product name when no profile matches the project.</summary>
     public string DefaultProductName { get; set; } = "";

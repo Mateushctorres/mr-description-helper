@@ -24,7 +24,7 @@ public sealed class TestedClassResolver(GitLabClient gitLab, ILogger<TestedClass
         }
         catch (ApiException ex)
         {
-            logger.LogWarning("Could not list the repository files: {Message}", ex.Message);
+            logger.LogWarning(L.T("Could not list the repository files: {Message}", "Não consegui listar os arquivos do repositório: {Message}"), ex.Message);
             return new();
         }
 
@@ -77,7 +77,7 @@ public sealed class TestedClassResolver(GitLabClient gitLab, ILogger<TestedClass
             if (candidates.Count == 1)
                 result.Add(new TestedClass(testClass, name, candidates[0].File, candidates[0].Namespace));
             else
-                logger.LogInformation("Class tested by {Test} not identified with certainty ({Count} candidates).", testClass, candidates.Count);
+                logger.LogInformation(L.T("Class tested by {Test} not identified with certainty ({Count} candidates).", "Classe testada por {Test} não identificada com certeza ({Count} candidatos)."), testClass, candidates.Count);
         }
 
         return result;

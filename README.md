@@ -3,7 +3,8 @@
 Fills in the description of a new GitLab merge request with AI, from the full diff of the branches.
 The dev reviews the text and creates the MR: the tool **never creates anything** on GitLab.
 
-Descriptions can be written in **Brazilian Portuguese, English or Spanish**.
+Descriptions can be written in **Brazilian Portuguese, English or Spanish**. The interface (extension, panel warnings,
+errors and setup script) is available in English and Portuguese, following the team language.
 
 Everything runs on your machine: a Chrome/Edge extension and a local ASP.NET Core 8 API. The AI is called through
 **Claude Code** with your Claude subscription (no extra cost) or, if you prefer, through the Anthropic API.
@@ -87,7 +88,8 @@ It listens only on `http://127.0.0.1:5179`. Check `http://127.0.0.1:5179/health`
 3. In **Details → Extension options**:
    - **GitLab group:** the address of the group where the extension will work, e.g. `https://gitlab.com/my-group/`.
      The browser asks for permission for that site; accept it.
-   - **Description language:** Português (Brasil), English, Español, or the API default.
+   - **Description language:** Português (Brasil), English, Español, or the API default. Hidden when the team
+     configuration fixes the language (`Team:AllowLanguageChoice` = `false`).
    - **Local token:** the one `setup.ps1` printed.
 4. Click **Test connection** and reload the GitLab page.
 
@@ -126,7 +128,8 @@ In `appsettings.Local.json`, the `Team` section tells the AI who it writes for a
 | Key | Purpose |
 |---|---|
 | `Team:Name` | Who reads the descriptions, e.g. `the development team of Company X`. |
-| `Team:Language` | Default description language: `pt-BR`, `en` or `es`. The extension option overrides it. |
+| `Team:Language` | Description language: `pt-BR`, `en` or `es`. Also sets the interface language (Portuguese for `pt-BR`, English otherwise). |
+| `Team:AllowLanguageChoice` | `true` lets each dev pick the description language in the extension options; `false` hides the option and always uses `Team:Language`. |
 | `Team:DefaultProductName` | Product name when no profile matches the project. |
 | `Team:Glossary` | Code terms and how to write them, one item per line. |
 | `Team:Profiles[].Match` | Part of the project path on GitLab, e.g. `/backend/`. The first match wins. |
@@ -146,7 +149,8 @@ Defaults are in `src/MrDescriptionHelper.Api/appsettings.json`. To change them, 
 |---|---|---|
 | `Helper:AllowedProjectPrefix` | (required) | Only projects with this prefix are accepted, e.g. `my-group/my-projects/`. |
 | `GitLab:BaseUrl` | `https://gitlab.com` | GitLab address, for self-hosted instances. |
-| `Team:Language` | `pt-BR` | Default description language. |
+| `Team:Language` | `en` | Description and interface language. |
+| `Team:AllowLanguageChoice` | `true` | Whether each dev can pick the description language. |
 | `Llm:Provider` | `ClaudeCode` | `ClaudeCode` uses your subscription. `Api` uses the paid API (needs `Anthropic:ApiKey` in the user secrets). |
 | `ClaudeCode:Model` | `haiku` | Switch to `sonnet` if quality is not enough. Uses more of the subscription limit. |
 | `ClaudeCode:Command` | `claude` | Full path to Claude Code, if it is not on the PATH. |

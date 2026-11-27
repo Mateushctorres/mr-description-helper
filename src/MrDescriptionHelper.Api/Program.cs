@@ -48,14 +48,17 @@ builder.Services.AddTransient<DescriptionService>();
 var app = builder.Build();
 
 var helper = app.Services.GetRequiredService<IOptions<HelperOptions>>().Value;
+var teamOptions = app.Services.GetRequiredService<IOptionsMonitor<TeamOptions>>();
+L.Configure(teamOptions.CurrentValue.Language);
+teamOptions.OnChange(t => L.Configure(t.Language));
 if (string.IsNullOrWhiteSpace(helper.LocalToken))
 {
-    app.Logger.LogError("Helper:LocalToken is not configured. Run setup.ps1 before starting the API.");
+    app.Logger.LogError(L.T("Helper:LocalToken is not configured. Run setup.ps1 before starting the API.", "Helper:LocalToken não configurado. Rode o setup.ps1 antes de iniciar a API."));
     return;
 }
 if (string.IsNullOrWhiteSpace(helper.AllowedProjectPrefix.Trim('/')))
 {
-    app.Logger.LogError("Helper:AllowedProjectPrefix is not configured. Run setup.ps1 or fill in appsettings.Local.json.");
+    app.Logger.LogError(L.T("Helper:AllowedProjectPrefix is not configured. Run setup.ps1 or fill in appsettings.Local.json.", "Helper:AllowedProjectPrefix não configurado. Rode o setup.ps1 ou preencha o appsettings.Local.json."));
     return;
 }
 
@@ -77,7 +80,7 @@ app.Use(async (context, next) =>
     if (provided is null || !FixedTimeEquals(provided, helper.LocalToken))
     {
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-        await context.Response.WriteAsJsonAsync(new { error = "Invalid local token. Check the token in the extension options." });
+        await context.Response.WriteAsJsonAsync(new { error = L.T("Invalid local token. Check the token in the extension options.", "Token local inválido. Confira o token nas opções da extensão.") });
         return;
     }
 
@@ -87,22 +90,34 @@ app.Use(async (context, next) =>
 app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
 
 // Used by the extension options page to check the URL and token
-app.MapGet("/api/ping", () => Results.Ok(new { status = "ok" }));
+app.MapGet("/api/ping", () =>
+{
+    var team = teamOptions.CurrentValue;
+    var lang = OutputLanguage.Parse(team.Language) ?? OutputLanguage.English;
+    return Results.Ok(new
+    {
+        status = "ok",
+        uiLanguage = L.Portuguese ? "pt-BR" : "en",
+        language = lang.Code,
+        allowLanguageChoice = team.AllowLanguageChoice
+    });
+});
 
 app.MapPost("/api/describe", async (GenerateRequest request, DescriptionService service, CancellationToken ct) =>
 {
     if (string.IsNullOrWhiteSpace(request.ProjectPath) ||
         string.IsNullOrWhiteSpace(request.SourceBranch) ||
         string.IsNullOrWhiteSpace(request.TargetBranch))
-        return Error(400, "Provide the project and the source and target branches.");
+        return Error(400, L.T("Provide the project and the source and target branches.", "Informe o projeto e as branches de origem e destino."));
 
     var projectPath = request.ProjectPath.Trim('/');
-    if (!string.IsNullOrWhiteSpace(request.Language) && OutputLanguage.Parse(request.Language) is null)
-        return Error(400, $"Unsupported language \"{request.Language}\". Use pt-BR, en or es.");
+    if (teamOptions.CurrentValue.AllowLanguageChoice &&
+        !string.IsNullOrWhiteSpace(request.Language) && OutputLanguage.Parse(request.Language) is null)
+        return Error(400, L.T($"Unsupported language \"{request.Language}\". Use pt-BR, en or es.", $"Idioma \"{request.Language}\" não suportado. Use pt-BR, en ou es."));
 
     var prefix = helper.AllowedProjectPrefix.Trim('/') + "/";
     if (!(projectPath + "/").StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-        return Error(403, $"Project outside the configured scope ({prefix}).");
+        return Error(403, L.T($"Project outside the configured scope ({prefix}).", $"Projeto fora do escopo configurado ({prefix})."));
 
     try
     {
@@ -115,26 +130,26 @@ app.MapPost("/api/describe", async (GenerateRequest request, DescriptionService 
     }
     catch (TaskCanceledException) when (!ct.IsCancellationRequested)
     {
-        return Error(504, "GitLab or the AI took too long to respond. Try again.");
+        return Error(504, L.T("GitLab or the AI took too long to respond. Try again.", "O GitLab ou a IA demoraram demais para responder. Tente de novo."));
     }
     catch (HttpRequestException ex)
     {
-        app.Logger.LogError(ex, "Network failure");
-        return Error(502, "Network failure calling GitLab, Jira or the AI. Check your connection.");
+        app.Logger.LogError(ex, L.T("Network failure", "Falha de rede"));
+        return Error(502, L.T("Network failure calling GitLab, Jira or the AI. Check your connection.", "Falha de rede ao chamar o GitLab, o Jira ou a IA. Confira sua conexão."));
     }
     catch (Exception ex)
     {
-        app.Logger.LogError(ex, "Erro inesperado");
-        return Error(500, $"Erro inesperado na API local: {ex.Message}");
+        app.Logger.LogError(ex, L.T("Unexpected error", "Erro inesperado"));
+        return Error(500, L.T($"Unexpected error in the local API: {ex.Message}", $"Erro inesperado na API local: {ex.Message}"));
     }
 });
 
 app.MapGet("/api/report", async (DescriptionService service, CancellationToken ct) =>
     Results.Ok(await service.EvaluateAsync(ct)));
 
-app.Logger.LogInformation("Generating with: {Provider} ({Model})", app.Services.GetRequiredService<ILlmClient>().Provider, app.Services.GetRequiredService<ILlmClient>().Model);
-app.Logger.LogInformation("Accepted projects: {Prefix}", helper.AllowedProjectPrefix);
-app.Logger.LogInformation("Generation log: {Path}", app.Services.GetRequiredService<GenerationLog>().FilePath);
+app.Logger.LogInformation(L.T("Generating with: {Provider} ({Model})", "Gerando com: {Provider} ({Model})"), app.Services.GetRequiredService<ILlmClient>().Provider, app.Services.GetRequiredService<ILlmClient>().Model);
+app.Logger.LogInformation(L.T("Accepted projects: {Prefix}", "Projetos aceitos: {Prefix}"), helper.AllowedProjectPrefix);
+app.Logger.LogInformation(L.T("Generation log: {Path}", "Log das gerações: {Path}"), app.Services.GetRequiredService<GenerationLog>().FilePath);
 app.Run();
 
 static IResult Error(int status, string message) =>

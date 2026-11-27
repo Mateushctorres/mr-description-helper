@@ -111,7 +111,7 @@ public static class DiffBuilder
     public static BuiltDiff Build(GitLabCompareResult compare)
     {
         if (compare.CompareTimeout)
-            throw new ApiException(504, "GitLab could not fully compare the branches (timeout). Try again in a moment.");
+            throw new ApiException(504, L.T("GitLab could not fully compare the branches (timeout). Try again in a moment.", "O GitLab não conseguiu comparar as branches por completo (tempo esgotado). Tente de novo em alguns instantes."));
 
         var blocks = new List<string>();
         var included = new List<string>();
@@ -148,7 +148,7 @@ public static class DiffBuilder
             else if (diff.Collapsed || diff.TooLarge)
             {
                 // Should not happen: the API recalculates these diffs first. Better to stop than to describe half of it.
-                throw new ApiException(502, $"The diff of {path} came back empty from GitLab and was not recalculated. The description was not generated so it would not be incomplete.");
+                throw new ApiException(502, L.T($"The diff of {path} came back empty from GitLab and was not recalculated. The description was not generated so it would not be incomplete.", $"O diff de {path} veio vazio do GitLab e não foi recalculado. A descrição não foi gerada para não ficar incompleta."));
             }
             else
             {

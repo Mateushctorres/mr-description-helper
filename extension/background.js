@@ -1,25 +1,28 @@
 // Service worker: the only part of the extension that talks to the local API.
 // The token stays in the extension storage, never on the GitLab page.
 
-const DEFAULTS = { apiUrl: 'http://127.0.0.1:5179', token: '', autoInsert: true, gitlabGroup: '', language: '' };
+importScripts('i18n.js');
+
+const DEFAULTS = { apiUrl: 'http://127.0.0.1:5179', token: '', autoInsert: true, gitlabGroup: '', language: '', allowLanguageChoice: true };
 const SCRIPT_ID = 'mr-desc-helper';
 const TIMEOUT_MS = 15 * 60 * 1000; // large MRs are analyzed in parts and can take a few minutes
 
 // The content script is registered only for the group set in the options (nothing hardcoded in the manifest)
 async function registerContentScript() {
   const { gitlabGroup } = await chrome.storage.local.get(DEFAULTS);
+  const t = await mrhLoadTexts();
   const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
   if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
-  if (!gitlabGroup) return { ok: false, error: 'GitLab group not configured.' };
+  if (!gitlabGroup) return { ok: false, error: t('groupNotConfigured') };
 
   const url = new URL(gitlabGroup);
   const granted = await chrome.permissions.contains({ origins: [`${url.origin}/*`] });
-  if (!granted) return { ok: false, error: `No permission for ${url.origin}. Save the options again and accept the request.` };
+  if (!granted) return { ok: false, error: t('noPermission', { origin: url.origin }) };
 
   await chrome.scripting.registerContentScripts([{
     id: SCRIPT_ID,
     matches: [`${gitlabGroup.replace(/\/+$/, '')}/*`],
-    js: ['content.js'],
+    js: ['i18n.js', 'content.js'],
     runAt: 'document_idle',
     persistAcrossSessions: true,
   }]);
@@ -46,23 +49,36 @@ async function handle(message) {
     case 'describe':
       return callApi(settings, '/api/describe', {
         method: 'POST',
-        body: JSON.stringify({ ...message.payload, language: settings.language || null }),
+        body: JSON.stringify({
+          ...message.payload,
+          language: settings.allowLanguageChoice === false ? null : settings.language || null,
+        }),
       });
-    case 'ping':
-      return callApi(settings, '/api/ping', { method: 'GET' });
+    case 'ping': {
+      const response = await callApi(settings, '/api/ping', { method: 'GET' });
+      // Interface language and language lock come from the API configuration
+      if (response.ok && response.data) {
+        await chrome.storage.local.set({
+          uiLanguage: response.data.uiLanguage || '',
+          allowLanguageChoice: response.data.allowLanguageChoice !== false,
+        });
+      }
+      return response;
+    }
     case 'register':
       return registerContentScript();
     case 'openOptions':
       await chrome.runtime.openOptionsPage();
       return { ok: true };
     default:
-      return { ok: false, error: 'Unknown message.' };
+      return { ok: false, error: (await mrhLoadTexts())('unknownMessage') };
   }
 }
 
 async function callApi(settings, path, init) {
+  const t = await mrhLoadTexts();
   if (!settings.token) {
-    return { ok: false, error: 'Local token not configured. Open the extension options.', needsSetup: true };
+    return { ok: false, error: t('tokenMissing'), needsSetup: true };
   }
 
   const baseUrl = settings.apiUrl.replace(/\/+$/, '');
@@ -75,9 +91,9 @@ async function callApi(settings, path, init) {
     });
   } catch (error) {
     if (error && error.name === 'TimeoutError') {
-      return { ok: false, error: 'The local API took more than 15 minutes to respond.' };
+      return { ok: false, error: t('apiTimeout') };
     }
-    return { ok: false, error: `Could not reach the local API at ${baseUrl}. Is it running? Use "dotnet run" in the API folder.` };
+    return { ok: false, error: t('apiUnreachable', { url: baseUrl }) };
   }
 
   let body = null;
@@ -90,7 +106,7 @@ async function callApi(settings, path, init) {
   if (!response.ok) {
     return {
       ok: false,
-      error: (body && body.error) || `The local API responded with error ${response.status}.`,
+      error: (body && body.error) || t('apiError', { status: response.status }),
       needsSetup: response.status === 401,
     };
   }

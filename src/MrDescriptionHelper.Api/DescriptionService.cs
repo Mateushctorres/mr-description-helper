@@ -20,12 +20,13 @@ public sealed class DescriptionService(
     public async Task<GenerateResponse> GenerateAsync(GenerateRequest request, CancellationToken ct)
     {
         var stopwatch = Stopwatch.StartNew();
-        var lang = OutputLanguage.Parse(request.Language) ?? OutputLanguage.Parse(team.CurrentValue.Language) ?? OutputLanguage.PortugueseBr;
+        var lang = (team.CurrentValue.AllowLanguageChoice ? OutputLanguage.Parse(request.Language) : null)
+                   ?? OutputLanguage.Parse(team.CurrentValue.Language) ?? OutputLanguage.English;
 
         // from = target and to = source: GitLab compares from the point where the branch left the target
         var compare = await gitLab.CompareAsync(request.ProjectPath, request.TargetBranch, request.SourceBranch, ct);
         if (compare.CompareSameRef || compare.Diffs.Count == 0)
-            throw new ApiException(422, "There are no differences between the branches. Check that the source has commits that are not in the target yet.");
+            throw new ApiException(422, L.T("There are no differences between the branches. Check that the source has commits that are not in the target yet.", "Não há diferenças entre as branches. Confira se a origem tem commits que ainda não estão no destino."));
 
         var headSha = compare.Commit?.Id ?? "";
         var issueKey = ProductProfiles.ExtractIssueKey(request.SourceBranch);
@@ -49,7 +50,7 @@ public sealed class DescriptionService(
         await RecalculateCollapsedDiffsAsync(request, compare, ct);
         var diff = DiffBuilder.Build(compare);
         if (diff.IncludedFiles.Count == 0)
-            throw new ApiException(422, "Every change is in skipped files (binary, generated or build output). There is nothing to describe.");
+            throw new ApiException(422, L.T("Every change is in skipped files (binary, generated or build output). There is nothing to describe.", "Todas as alterações são em arquivos ignorados (binários, gerados ou de build). Não há o que descrever."));
 
         var issue = issueKey is null ? null : await jira.GetIssueAsync(issueKey, ct);
         var system = PromptBuilder.SystemPrompt(profile, team.CurrentValue, lang);
@@ -63,7 +64,7 @@ public sealed class DescriptionService(
         List<string>? notes = null;
         if (parts.Count > 1)
         {
-            logger.LogInformation("Large MR ({Chars} diff characters): analyzing in {Parts} parts.", diff.Text.Length, parts.Count);
+            logger.LogInformation(L.T("Large MR ({Chars} diff characters): analyzing in {Parts} parts.", "MR grande ({Chars} caracteres de diff): analisando em {Parts} partes."), diff.Text.Length, parts.Count);
             notes = new List<string>();
             for (var i = 0; i < parts.Count; i++)
             {
@@ -72,7 +73,7 @@ public sealed class DescriptionService(
                     PromptBuilder.PartUserPrompt(request, parts[i], i + 1, parts.Count),
                     ct);
                 if (string.IsNullOrWhiteSpace(partResult.Text))
-                    throw new ApiException(502, $"The AI returned an empty response for part {i + 1} of {parts.Count}. Try generating again.");
+                    throw new ApiException(502, L.T($"The AI returned an empty response for part {i + 1} of {parts.Count}. Try generating again.", $"A IA devolveu uma resposta vazia na parte {i + 1} de {parts.Count}. Tente gerar de novo."));
                 notes.Add(partResult.Text);
                 inputTokens += partResult.InputTokens;
                 outputTokens += partResult.OutputTokens;
@@ -84,7 +85,7 @@ public sealed class DescriptionService(
         var user = PromptBuilder.UserPrompt(request, issueKey, issue, compare.Commits, diff, notes, testedClasses, otherCards);
         var result = await claude.CompleteAsync(system, user, ct);
         if (string.IsNullOrWhiteSpace(result.Text))
-            throw new ApiException(502, "The AI returned an empty response. Try generating again.");
+            throw new ApiException(502, L.T("The AI returned an empty response. Try generating again.", "A IA devolveu uma resposta vazia. Tente gerar de novo."));
         inputTokens += result.InputTokens;
         outputTokens += result.OutputTokens;
 
@@ -147,7 +148,7 @@ public sealed class DescriptionService(
         }, ct);
 
         logger.LogInformation(
-            "Description generated for {Project} {Source} -> {Target} ({Language}): {Files} files, {Parts} part(s), {In}+{Out} tokens, US$ {Cost}, {Ms} ms",
+            L.T("Description generated for {Project} {Source} -> {Target} ({Language}): {Files} files, {Parts} part(s), {In}+{Out} tokens, US$ {Cost}, {Ms} ms", "Descrição gerada para {Project} {Source} -> {Target} ({Language}): {Files} arquivos, {Parts} parte(s), {In}+{Out} tokens, US$ {Cost}, {Ms} ms"),
             request.ProjectPath, request.SourceBranch, request.TargetBranch, lang.Code,
             diff.IncludedFiles.Count, partCount, inputTokens, outputTokens, cost, stopwatch.ElapsedMilliseconds);
 
@@ -169,7 +170,7 @@ public sealed class DescriptionService(
 
         var headSha = compare.Commit?.Id;
         if (string.IsNullOrEmpty(headSha))
-            throw new ApiException(502, "GitLab did not return the last commit of the source branch.");
+            throw new ApiException(502, L.T("GitLab did not return the last commit of the source branch.", "O GitLab não informou o último commit da branch de origem."));
         var baseSha = await gitLab.GetMergeBaseAsync(request.ProjectPath, request.TargetBranch, request.SourceBranch, ct);
 
         using var limiter = new SemaphoreSlim(4);
@@ -205,7 +206,7 @@ public sealed class DescriptionService(
             }
         }));
 
-        logger.LogInformation("Diffs collapsed by GitLab: {Count} recalculated by the API.", pending.Count);
+        logger.LogInformation(L.T("Diffs collapsed by GitLab: {Count} recalculated by the API.", "Diffs recolhidos pelo GitLab: {Count} recalculados pela API."), pending.Count);
     }
 
     /// <summary>For each generation, finds the MR created from it and measures how much of the text was kept.</summary>
@@ -230,7 +231,7 @@ public sealed class DescriptionService(
             }
             catch (ApiException ex)
             {
-                logger.LogWarning("Could not fetch the MR of {Branch}: {Message}", r.SourceBranch, ex.Message);
+                logger.LogWarning(L.T("Could not fetch the MR of {Branch}: {Message}", "Não foi possível buscar o MR de {Branch}: {Message}"), r.SourceBranch, ex.Message);
             }
 
             double? retained = null, similarity = null;

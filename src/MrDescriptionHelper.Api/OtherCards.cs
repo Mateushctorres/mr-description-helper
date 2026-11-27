@@ -66,11 +66,11 @@ public sealed class OtherCardResolver(GitLabClient gitLab, ILogger<OtherCardReso
             catch (ApiException ex)
             {
                 error = ex.Message;
-                logger.LogWarning("Could not compare with the branch of issue {Key}: {Message}", key, ex.Message);
+                logger.LogWarning(L.T("Could not compare with the branch of issue {Key}: {Message}", "Não consegui comparar com a branch do card {Key}: {Message}"), key, ex.Message);
             }
 
             if (branch is null && error is null)
-                error = $"no branch starting with \"{key}-\" was found on GitLab";
+                error = L.T($"no branch starting with \"{key}-\" was found on GitLab", $"nenhuma branch começando com \"{key}-\" foi encontrada no GitLab");
 
             // Branch found, but none of its files are in the diff: the issue contributes nothing to this MR
             if (branch is not null && files.Count == 0) continue;

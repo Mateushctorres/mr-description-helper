@@ -22,7 +22,7 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
     private HttpRequestMessage NewRequest(string relativeUrl)
     {
         if (string.IsNullOrWhiteSpace(_options.Token))
-            throw new ApiException(500, "GitLab token not configured. Run setup.ps1 or set GitLab:Token in the user secrets.");
+            throw new ApiException(500, L.T("GitLab token not configured. Run setup.ps1 or set GitLab:Token in the user secrets.", "Token do GitLab não configurado. Rode o setup.ps1 ou defina GitLab:Token nos user secrets."));
 
         var request = new HttpRequestMessage(HttpMethod.Get, $"{_options.BaseUrl.TrimEnd('/')}/api/v4/{relativeUrl}");
         request.Headers.Add("PRIVATE-TOKEN", _options.Token);
@@ -61,7 +61,7 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         catch (ApiException ex) when (ex.StatusCode is 502 or 404)
         {
             throw new ApiException(ex.StatusCode,
-                $"GitLab did not allow listing branches ({ex.Message}). Probably a missing permission: give the GitLab token Read on Branch");
+                L.T($"GitLab did not allow listing branches ({ex.Message}). Probably a missing permission: give the GitLab token Read on Branch", $"o GitLab não deixou listar as branches ({ex.Message}). Provável falta de permissão: dê Read em Branch no token do GitLab"));
         }
         return branches.Select(b => b.Name).ToList();
     }
@@ -73,7 +73,7 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
                   $"?refs[]={Uri.EscapeDataString(target)}&refs[]={Uri.EscapeDataString(source)}";
         var commit = await SendAsync<GitLabCommit>(url, ct);
         if (string.IsNullOrEmpty(commit.Id))
-            throw new ApiException(502, "GitLab did not return the point where the branch left the target (merge base).");
+            throw new ApiException(502, L.T("GitLab did not return the point where the branch left the target (merge base).", "O GitLab não informou o ponto em que a branch saiu do destino (merge base)."));
         return commit.Id;
     }
 
@@ -91,16 +91,16 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
 
         if (response.StatusCode == HttpStatusCode.Forbidden)
-            throw new ApiException(502, $"The GitLab token is not allowed to read the content of {filePath}. Check the Read permission on Code/Repository.");
+            throw new ApiException(502, L.T($"The GitLab token is not allowed to read the content of {filePath}. Check the Read permission on Code/Repository.", $"O token do GitLab não tem permissão para ler o conteúdo de {filePath}. Confira a permissão Read em Code/Repository."));
         if (!response.IsSuccessStatusCode)
-            throw new ApiException(502, $"Could not read {filePath} ({reference}) on GitLab: {(int)response.StatusCode}. Without it, the diff would be incomplete.");
+            throw new ApiException(502, L.T($"Could not read {filePath} ({reference}) on GitLab: {(int)response.StatusCode}. Without it, the diff would be incomplete.", $"Não consegui ler {filePath} ({reference}) no GitLab: {(int)response.StatusCode}. Sem ele, o diff ficaria incompleto."));
 
         if (response.Content.Headers.ContentLength is > MaxRawFileBytes)
-            throw new ApiException(422, $"{filePath} is larger than 5 MB. Files this size are not analyzed.");
+            throw new ApiException(422, L.T($"{filePath} is larger than 5 MB. Files this size are not analyzed.", $"{filePath} tem mais de 5 MB. Arquivos desse tamanho não são analisados."));
 
         var bytes = await response.Content.ReadAsByteArrayAsync(ct);
         if (bytes.Length > MaxRawFileBytes)
-            throw new ApiException(422, $"{filePath} is larger than 5 MB. Files this size are not analyzed.");
+            throw new ApiException(422, L.T($"{filePath} is larger than 5 MB. Files this size are not analyzed.", $"{filePath} tem mais de 5 MB. Arquivos desse tamanho não são analisados."));
 
         // NUL byte in the first 8 KB: the same rule git uses for binary files
         if (bytes.AsSpan(0, Math.Min(bytes.Length, 8000)).IndexOf((byte)0) >= 0)
@@ -125,14 +125,14 @@ public sealed class GitLabClient(HttpClient http, IOptions<GitLabOptions> option
         using var response = await http.SendAsync(request, ct);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
-            throw new ApiException(502, "GitLab rejected the token (401). Check that it exists, has not expired and has read permissions.");
+            throw new ApiException(502, L.T("GitLab rejected the token (401). Check that it exists, has not expired and has read permissions.", "O GitLab recusou o token (401). Confira se ele existe, não expirou e tem permissão de leitura."));
         if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new ApiException(404, "Project or branch not found on GitLab. Check that the source branch has been pushed.");
+            throw new ApiException(404, L.T("Project or branch not found on GitLab. Check that the source branch has been pushed.", "Projeto ou branch não encontrado no GitLab. Confira se a branch de origem já foi enviada (push)."));
         if (!response.IsSuccessStatusCode)
-            throw new ApiException(502, $"GitLab error: {(int)response.StatusCode} {response.ReasonPhrase}");
+            throw new ApiException(502, L.T($"GitLab error: {(int)response.StatusCode} {response.ReasonPhrase}", $"Erro do GitLab: {(int)response.StatusCode} {response.ReasonPhrase}"));
 
         return await response.Content.ReadFromJsonAsync<T>(cancellationToken: ct)
-               ?? throw new ApiException(502, "Empty response from GitLab.");
+               ?? throw new ApiException(502, L.T("Empty response from GitLab.", "Resposta vazia do GitLab."));
     }
 }
 
@@ -157,7 +157,7 @@ public sealed class JiraClient(HttpClient http, IOptions<JiraOptions> options, I
             using var response = await http.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("Jira returned {Status} for {Key}; continuing without the issue.", (int)response.StatusCode, key);
+                logger.LogWarning(L.T("Jira returned {Status} for {Key}; continuing without the issue.", "Jira respondeu {Status} para {Key}; seguindo sem o card."), (int)response.StatusCode, key);
                 return null;
             }
 
@@ -171,7 +171,7 @@ public sealed class JiraClient(HttpClient http, IOptions<JiraOptions> options, I
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // The issue is extra context: if it fails, the description is based on the diff only
-            logger.LogWarning(ex, "Failed to fetch issue {Key} from Jira; continuing without it.", key);
+            logger.LogWarning(ex, L.T("Failed to fetch issue {Key} from Jira; continuing without it.", "Falha ao buscar o card {Key} no Jira; seguindo sem ele."), key);
             return null;
         }
     }
@@ -192,7 +192,7 @@ public sealed class ClaudeClient(HttpClient http, IOptions<AnthropicOptions> opt
     public async Task<ClaudeResult> CompleteAsync(string system, string user, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_options.ApiKey))
-            throw new ApiException(500, "Anthropic API key not configured. To use your subscription, set Llm:Provider to ClaudeCode in appsettings.json.");
+            throw new ApiException(500, L.T("Anthropic API key not configured. To use your subscription, set Llm:Provider to ClaudeCode in appsettings.json.", "Chave da Anthropic não configurada. Para usar a assinatura, defina Llm:Provider como ClaudeCode no appsettings.json."));
 
         var payload = new
         {
@@ -216,7 +216,7 @@ public sealed class ClaudeClient(HttpClient http, IOptions<AnthropicOptions> opt
         if (!response.IsSuccessStatusCode)
         {
             var detail = TryGetErrorMessage(body) ?? response.ReasonPhrase;
-            throw new ApiException(502, $"Anthropic API error ({(int)response.StatusCode}): {detail}");
+            throw new ApiException(502, L.T($"Anthropic API error ({(int)response.StatusCode}): {detail}", $"Erro da API da Anthropic ({(int)response.StatusCode}): {detail}"));
         }
 
         var json = JsonNode.Parse(body)!;

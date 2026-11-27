@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html>
 <head>
   <meta charset="utf-8">
   <title>MR Description Helper: options</title>
@@ -22,37 +22,40 @@
 </head>
 <body>
   <h1>MR Description Helper</h1>
-  <p class="lead">Connects the extension to the local API that generates the descriptions.</p>
+  <p class="lead" data-i18n="optionsLead"></p>
 
-  <label for="gitlabGroup">GitLab group</label>
-  <p class="hint">Address of the group or project where the extension will work, e.g. https://gitlab.com/my-group/. The browser will ask for permission for that site.</p>
-  <input type="text" id="gitlabGroup" autocomplete="off" placeholder="https://gitlab.com/my-group/">
+  <label for="gitlabGroup" data-i18n="groupLabel"></label>
+  <p class="hint" data-i18n="groupHint"></p>
+  <input type="text" id="gitlabGroup" autocomplete="off" data-i18n-placeholder="groupPlaceholder">
 
-  <label for="language">Description language</label>
-  <p class="hint">Language the description is written in. "API default" uses Team:Language from the API configuration.</p>
-  <select id="language">
-    <option value="">API default</option>
-    <option value="pt-BR">Português (Brasil)</option>
-    <option value="en">English</option>
-    <option value="es">Español</option>
-  </select>
+  <div id="languageBox">
+    <label for="language" data-i18n="languageLabel"></label>
+    <p class="hint" data-i18n="languageHint"></p>
+    <select id="language">
+      <option value="" data-i18n="languageDefault"></option>
+      <option value="pt-BR">Português (Brasil)</option>
+      <option value="en">English</option>
+      <option value="es">Español</option>
+    </select>
+  </div>
 
-  <label for="apiUrl">Local API URL</label>
-  <p class="hint">Default: http://127.0.0.1:5179</p>
+  <label for="apiUrl" data-i18n="apiUrlLabel"></label>
+  <p class="hint" data-i18n="apiUrlHint"></p>
   <input type="text" id="apiUrl" autocomplete="off">
 
-  <label for="token">Local token</label>
-  <p class="hint">The one setup.ps1 printed (Helper:LocalToken).</p>
+  <label for="token" data-i18n="tokenLabel"></label>
+  <p class="hint" data-i18n="tokenHint"></p>
   <input type="password" id="token" autocomplete="off">
 
-  <label class="check"><input type="checkbox" id="autoInsert"> Fill in automatically when the description is empty or untouched</label>
+  <label class="check"><input type="checkbox" id="autoInsert"> <span data-i18n="autoInsert"></span></label>
 
   <div class="actions">
-    <button class="primary" id="save">Save</button>
-    <button id="test">Test connection</button>
+    <button class="primary" id="save" data-i18n="save"></button>
+    <button id="test" data-i18n="test"></button>
   </div>
   <div id="status" role="status"></div>
 
+  <script src="i18n.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

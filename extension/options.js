@@ -1,5 +1,17 @@
-const DEFAULTS = { apiUrl: 'http://127.0.0.1:5179', token: '', autoInsert: true, gitlabGroup: '', language: '' };
+const DEFAULTS = { apiUrl: 'http://127.0.0.1:5179', token: '', autoInsert: true, gitlabGroup: '', language: '', allowLanguageChoice: true };
 const $ = (id) => document.getElementById(id);
+let t = (key) => key;
+
+/** Applies the interface texts and hides the language option when the API does not allow choosing. */
+async function applyTexts() {
+  t = await mrhLoadTexts();
+  document.documentElement.lang = t('save') === 'Salvar' ? 'pt-BR' : 'en';
+  document.title = t('optionsTitle');
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  const { allowLanguageChoice } = await chrome.storage.local.get(DEFAULTS);
+  $('languageBox').hidden = allowLanguageChoice === false;
+}
 
 function setStatus(text, isError = false) {
   $('status').textContent = text;
@@ -17,30 +29,37 @@ function parseGroup(value) {
 }
 
 async function load() {
+  await applyTexts();
   const settings = await chrome.storage.local.get(DEFAULTS);
   $('gitlabGroup').value = settings.gitlabGroup;
   $('language').value = settings.language;
   $('apiUrl').value = settings.apiUrl;
   $('token').value = settings.token;
   $('autoInsert').checked = settings.autoInsert;
+
+  // With a token saved, asks the API for the interface language and the language lock
+  if (settings.token) {
+    const response = await chrome.runtime.sendMessage({ type: 'ping' });
+    if (response && response.ok) await applyTexts();
+  }
 }
 
 function save() {
   const group = parseGroup($('gitlabGroup').value);
   if (!group) {
-    setStatus('Enter the group address with https, e.g. https://gitlab.com/my-group/.', true);
+    setStatus(t('groupInvalid'), true);
     return Promise.resolve(false);
   }
   const apiUrl = $('apiUrl').value.trim() || DEFAULTS.apiUrl;
   if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?\/?$/.test(apiUrl)) {
-    setStatus('Use a local address, such as http://127.0.0.1:5179.', true);
+    setStatus(t('apiUrlInvalid'), true);
     return Promise.resolve(false);
   }
 
   // The permission request must come straight from the click, before any await
   return chrome.permissions.request({ origins: [group.origin] }).then(async (granted) => {
     if (!granted) {
-      setStatus('Without permission for the GitLab site the extension cannot fill in the description.', true);
+      setStatus(t('permissionDenied'), true);
       return false;
     }
     await chrome.storage.local.set({
@@ -52,21 +71,24 @@ function save() {
     });
     const response = await chrome.runtime.sendMessage({ type: 'register' });
     if (!response || !response.ok) {
-      setStatus((response && response.error) || 'Could not enable the extension on GitLab.', true);
+      setStatus((response && response.error) || t('enableFailed'), true);
       return false;
     }
     $('gitlabGroup').value = group.group;
-    setStatus(`Saved. Active on ${group.pattern}. Reload the GitLab page.`);
+    setStatus(t('saved', { pattern: group.pattern }));
     return true;
   });
 }
 
 async function test() {
   if (!(await save())) return;
-  setStatus('Testing…');
+  setStatus(t('testing'));
   const response = await chrome.runtime.sendMessage({ type: 'ping' });
-  if (response && response.ok) setStatus('Connection and token OK.');
-  else setStatus((response && response.error) || 'Test failed.', true);
+  if (response && response.ok) {
+    await applyTexts();
+    setStatus(t('connectionOk'));
+  }
+  else setStatus((response && response.error) || t('testFailed'), true);
 }
 
 $('save').addEventListener('click', () => { save(); });

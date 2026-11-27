@@ -87,7 +87,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         catch (Exception) when (exitCode != 0 || string.IsNullOrWhiteSpace(stdout)) { /* trata abaixo */ }
         catch (Exception)
         {
-            throw new ApiException(502, "Claude Code returned a response that is not JSON. Update Claude Code and try again.");
+            throw new ApiException(502, L.T("Claude Code returned a response that is not JSON. Update Claude Code and try again.", "O Claude Code devolveu uma resposta que não é JSON. Atualize o Claude Code e tente de novo."));
         }
 
         var result = json?["result"]?.GetValue<string>() ?? "";
@@ -98,10 +98,10 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
             var detail = FirstNonEmpty(result, stderr, stdout);
             if (detail.Contains("login", StringComparison.OrdinalIgnoreCase) ||
                 detail.Contains("authenticat", StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(502, "Claude Code is not logged in. Run \"claude\" in a terminal, use /login with your account and try again.");
+                throw new ApiException(502, L.T("Claude Code is not logged in. Run \"claude\" in a terminal, use /login with your account and try again.", "O Claude Code não está logado. Rode \"claude\" no terminal, faça /login com sua conta e tente de novo."));
             if (detail.Contains("limit", StringComparison.OrdinalIgnoreCase))
-                throw new ApiException(429, $"Subscription usage limit reached: {Truncate(detail)}");
-            throw new ApiException(502, $"Claude Code failed: {Truncate(detail)}");
+                throw new ApiException(429, L.T($"Subscription usage limit reached: {Truncate(detail)}", $"Limite de uso da assinatura atingido: {Truncate(detail)}"));
+            throw new ApiException(502, L.T($"Claude Code failed: {Truncate(detail)}", $"O Claude Code falhou: {Truncate(detail)}"));
         }
 
         var usage = json["usage"];
@@ -135,8 +135,9 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         catch (System.ComponentModel.Win32Exception)
         {
             throw new ApiException(500,
-                $"Claude Code not found (\"{_options.Command}\"). Check that \"claude --version\" works in a terminal " +
-                "or set the full path in ClaudeCode:Command.");
+                L.T($"Claude Code not found (\"{_options.Command}\"). Check that \"claude --version\" works in a terminal " +
+                "or set the full path in ClaudeCode:Command.", $"Não encontrei o Claude Code (\"{_options.Command}\"). Confira se \"claude --version\" funciona no terminal " +
+                "ou informe o caminho completo em ClaudeCode:Command."));
         }
 
         var stdoutTask = process.StandardOutput.ReadToEndAsync(ct);
@@ -154,7 +155,7 @@ public sealed class ClaudeCodeClient(IOptions<ClaudeCodeOptions> options, IOptio
         {
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
             if (ct.IsCancellationRequested) throw;
-            throw new ApiException(504, $"Claude Code did not respond within {_options.TimeoutSeconds}s.");
+            throw new ApiException(504, L.T($"Claude Code did not respond within {_options.TimeoutSeconds}s.", $"O Claude Code passou de {_options.TimeoutSeconds}s sem responder."));
         }
 
         return (process.ExitCode, await stdoutTask, await stderrTask);
